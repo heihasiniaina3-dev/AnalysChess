@@ -18,8 +18,10 @@ import {
 import { computeBoardMarkers } from './engine/boardMarkers'
 import { CoachAvatar } from './components/CoachAvatar'
 import {
-  fetchLatestChessComPgn,
-  fetchLatestLichessPgn,
+  fetchChessComGames,
+  fetchLichessGames,
+  type ChessPlatform,
+  type ImportedGameItem,
 } from './engine/accountImporter'
 import {
   BaobabHeroBackdrop,
@@ -205,6 +207,9 @@ export default function App() {
   const [accountStatus, setAccountStatus] = useState<string | null>(null)
   const [accountError, setAccountError] = useState<string | null>(null)
   const [importingAccount, setImportingAccount] = useState(false)
+  const [loadingPlatform, setLoadingPlatform] = useState<ChessPlatform | null>(null)
+  const [activePlatformTab, setActivePlatformTab] = useState<ChessPlatform>('lichess')
+  const [importedGames, setImportedGames] = useState<ImportedGameItem[]>([])
 
   // Donation
   const [donationAmount, setDonationAmount] = useState<number>(5)
@@ -216,13 +221,14 @@ export default function App() {
   const [sandboxFen, setSandboxFen] = useState<string | null>(null)
   const [sandboxHistory, setSandboxHistory] = useState<string[]>([])
   const [coachId, setCoachId] = useState<CoachId>('soavina')
-  const [showThreats, setShowThreats] = useState(true)
-  const [showPieceColors, setShowPieceColors] = useState(true)
-  const [showProposals, setShowProposals] = useState(true)
+  const [showThreats, setShowThreats] = useState(false)
+  const [showPieceColors, setShowPieceColors] = useState(false)
+  const [showProposals, setShowProposals] = useState(false)
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
   const [pvCandidates, setPvCandidates] = useState<string[]>([])
+  const [loadingPv2, setLoadingPv2] = useState(false)
 
   const [analysis, setAnalysis] = useState<AnalyzedMove[]>([])
   const [analyzing, setAnalyzing] = useState(false)
@@ -257,6 +263,44 @@ export default function App() {
     setSandboxHistory([])
     setPly(Math.max(0, Math.min(moves.length, nextPly)))
   }
+
+  const navRef = useRef({ safePly: 0, totalMoves: 0 })
+  navRef.current = { safePly, totalMoves: moves.length }
+
+  useEffect(() => {
+    if (view !== 'analyze') return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
+      const { safePly: p, totalMoves } = navRef.current
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        goToPly(p - 1)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        goToPly(p + 1)
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        goToPly(0)
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        goToPly(totalMoves)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [view])
 
   const handlePieceDrop = ({
     sourceSquare,
@@ -296,31 +340,40 @@ export default function App() {
     }
   }, [])
 
+  // Évaluation live unique avec debounce pour garder les flèches clavier fluides
   useEffect(() => {
     if (view !== 'analyze' || analyzing) return
     setBestMove(null)
     setPvCandidates([])
 
-    engineRef.current?.evaluate(currentFen, depth, (ev) => {
-      if (ev.fen !== currentFen) return
-      if (ev.bestMove !== undefined) {
-        setBestMove(ev.bestMove ?? null)
-        return
-      }
-      setEngineEval(ev)
-    })
-
-    engineRef.current
-      ?.evaluateTopMoves(currentFen, Math.min(depth, 14), 2)
-      .then((list) => {
-        if (list.length >= 2) {
-          setPvCandidates(list.map((x) => x.uci).filter(Boolean))
-        } else {
-          setPvCandidates([])
+    const timer = window.setTimeout(() => {
+      engineRef.current?.evaluate(currentFen, Math.min(depth, 14), (ev) => {
+        if (ev.fen !== currentFen) return
+        if (ev.bestMove !== undefined) {
+          setBestMove(ev.bestMove ?? null)
+          return
         }
+        setEngineEval(ev)
       })
-      .catch(() => setPvCandidates([]))
+    }, 350)
+
+    return () => window.clearTimeout(timer)
   }, [currentFen, depth, analyzing, view])
+
+  const fetchSecondEngineLine = async () => {
+    if (!engineRef.current || analyzing || loadingPv2) return
+    setLoadingPv2(true)
+    try {
+      const list = await engineRef.current.evaluateTopMoves(currentFen, 12, 2)
+      if (list.length >= 2) {
+        setPvCandidates(list.map((x) => x.uci).filter(Boolean))
+      }
+    } catch {
+      // Ignore si moteur occupé
+    } finally {
+      setLoadingPv2(false)
+    }
+  }
 
   const runFullAnalysis = async () => {
     if (!engineRef.current || moves.length === 0) return
@@ -367,6 +420,7 @@ export default function App() {
       prevEval = nextEval
       setAnalysis([...results])
       setProgress({ current: i + 1, total: moves.length })
+      await new Promise((r) => window.setTimeout(r, 0))
     }
 
     setAnalyzing(false)
@@ -396,30 +450,43 @@ export default function App() {
     setAccountStatus('Comptes enregistrés localement.')
   }
 
-  const handleImportFromAccount = async (platform: 'lichess' | 'chesscom') => {
+  const handleLoadAccountGames = async (platform: ChessPlatform) => {
     setAccountError(null)
     setAccountStatus(null)
+    setActivePlatformTab(platform)
+    setLoadingPlatform(platform)
     setImportingAccount(true)
+
     try {
-      const importedPgn =
+      const list =
         platform === 'lichess'
-          ? await fetchLatestLichessPgn(lichessUser)
-          : await fetchLatestChessComPgn(chessComUser)
+          ? await fetchLichessGames(lichessUser, 30)
+          : await fetchChessComGames(chessComUser, 3, 40)
+
       saveAccounts()
-      cancelRef.current = true
-      setAnalyzing(false)
-      setPgn(importedPgn)
-      setPly(0)
-      setAnalysis([])
-      setEngineEval(null)
-      setSandboxFen(null)
-      setSandboxHistory([])
-      setView('analyze')
+      setImportedGames(list)
+      setAccountStatus(
+        `${list.length} parties chargées depuis ${platform === 'lichess' ? 'Lichess' : 'Chess.com'}.`
+      )
     } catch (err) {
-      setAccountError(err instanceof Error ? err.message : 'Erreur d’import.')
+      setImportedGames([])
+      setAccountError(err instanceof Error ? err.message : 'Erreur de chargement des parties.')
     } finally {
       setImportingAccount(false)
+      setLoadingPlatform(null)
     }
+  }
+
+  const handleSelectGameForAnalysis = (game: ImportedGameItem) => {
+    cancelRef.current = true
+    setAnalyzing(false)
+    setPgn(game.pgn)
+    setPly(0)
+    setAnalysis([])
+    setEngineEval(null)
+    setSandboxFen(null)
+    setSandboxHistory([])
+    setView('analyze')
   }
 
   const whiteAcc = computeAccuracy(analysis, 'w')
@@ -654,7 +721,7 @@ export default function App() {
                 </span>
                 <h3 className="text-xl font-bold">Lichess &amp; Chess.com</h3>
                 <p className="text-xs text-[#F4EFE6]/75 leading-relaxed">
-                  Associe tes pseudos Lichess et Chess.com pour récupérer automatiquement ta dernière partie et l’envoyer dans l’analyseur.
+                  Associe tes pseudos Lichess et Chess.com pour lister toutes tes parties et choisir celle à analyser.
                 </p>
               </div>
               <span className="text-sm font-semibold text-sky-300">Configurer mes comptes →</span>
@@ -681,12 +748,12 @@ export default function App() {
       )}
 
       {view === 'connect' && (
-        <section className="w-full max-w-[720px] bg-[#1D1814] border border-amber-700/45 rounded-2xl p-6 flex flex-col gap-5">
+        <section className="w-full max-w-[820px] bg-[#1D1814] border border-amber-700/45 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-xl font-bold">Relier le compte</h2>
               <p className="text-xs text-[#F4EFE6]/70">
-                Entre ton pseudo Lichess et ton pseudo Chess.com pour importer ta dernière partie.
+                Entre ton pseudo Lichess ou Chess.com pour charger la liste de tes parties et lancer l’analyse.
               </p>
             </div>
             <button
@@ -714,10 +781,10 @@ export default function App() {
               <button
                 type="button"
                 disabled={importingAccount}
-                onClick={() => handleImportFromAccount('lichess')}
+                onClick={() => handleLoadAccountGames('lichess')}
                 className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
               >
-                {importingAccount ? 'Import...' : 'Importer dernière partie Lichess'}
+                {loadingPlatform === 'lichess' ? 'Chargement...' : 'Lister les parties Lichess'}
               </button>
             </div>
 
@@ -736,10 +803,10 @@ export default function App() {
               <button
                 type="button"
                 disabled={importingAccount}
-                onClick={() => handleImportFromAccount('chesscom')}
+                onClick={() => handleLoadAccountGames('chesscom')}
                 className="px-3 py-2 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 transition"
               >
-                {importingAccount ? 'Import...' : 'Importer dernière partie Chess.com'}
+                {loadingPlatform === 'chesscom' ? 'Chargement...' : 'Lister les parties Chess.com'}
               </button>
             </div>
           </div>
@@ -755,6 +822,44 @@ export default function App() {
             {accountStatus && <span className="text-xs text-[#6EE7B7]">{accountStatus}</span>}
             {accountError && <span className="text-xs text-[#FCA5A5]">{accountError}</span>}
           </div>
+
+          {importedGames.length > 0 && (
+            <div className="flex flex-col gap-2.5 pt-2 border-t border-amber-700/35">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-amber-200">
+                  Parties trouvées ({importedGames.length}) —{' '}
+                  {activePlatformTab === 'lichess' ? 'Lichess' : 'Chess.com'}
+                </span>
+                <span className="text-[#F4EFE6]/60">Clique sur une partie pour l’analyser</span>
+              </div>
+
+              <div className="max-h-[360px] overflow-y-auto flex flex-col gap-1.5 pr-1">
+                {importedGames.map((game) => (
+                  <button
+                    key={game.id}
+                    type="button"
+                    onClick={() => handleSelectGameForAnalysis(game)}
+                    className="w-full bg-[#14110E] hover:bg-[#261F19] border border-amber-700/35 hover:border-[#2D8A56] rounded-xl px-3.5 py-2.5 text-left transition flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F4EFE6] truncate">
+                        {game.white} <span className="text-amber-300/80">vs</span> {game.black}
+                      </div>
+                      <div className="text-[11px] text-[#F4EFE6]/60 font-mono">
+                        {game.dateLabel} • {game.timeControl}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[#1D1814] border border-amber-700/40 font-mono text-xs text-amber-200">
+                        {game.resultLabel}
+                      </span>
+                      <span className="text-xs font-semibold text-[#6EE7B7]">Analyser →</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -906,6 +1011,14 @@ export default function App() {
               >
                 État pièces ({boardMarkers.summary.hangingCount} en prise)
               </button>
+              <button
+                type="button"
+                onClick={fetchSecondEngineLine}
+                disabled={analyzing || loadingPv2}
+                className="px-2.5 py-1 rounded-lg border bg-sky-500/15 border-sky-400/50 text-sky-200 hover:bg-sky-500/25 disabled:opacity-40 transition"
+              >
+                {loadingPv2 ? 'PV2...' : '2e ligne moteur'}
+              </button>
             </div>
 
             {isExploring && (
@@ -951,6 +1064,9 @@ export default function App() {
                 Suivant
               </button>
             </div>
+            <p className="text-[11px] text-[#F4EFE6]/55 font-mono">
+              Raccourcis : ← Précédent • → Suivant • ↑ Début • ↓ Fin
+            </p>
           </section>
 
           <aside className="bg-[#1D1814] border border-amber-700/45 rounded-xl p-4 flex flex-col gap-4">
