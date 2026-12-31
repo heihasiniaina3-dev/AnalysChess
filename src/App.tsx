@@ -18,6 +18,17 @@ function formatScore(ev: EngineEval | null): string {
   const pawns = ev.cp / 100
   return `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`
 }
+function parseUciArrow(uci: string | null | undefined) {
+  if (!uci || uci.length < 4) return []
+  return [
+    {
+      startSquare: uci.slice(0, 2),
+      endSquare: uci.slice(2, 4),
+      color: 'rgba(45, 138, 86, 0.85)', // vert malgache AnalisyGasy
+    },
+  ]
+}
+
 
 export default function App() {
   const [pgn, setPgn] = useState(SAMPLE_PGN)
@@ -82,6 +93,9 @@ export default function App() {
   }
 
   const whiteBarPercent = engineEval ? engineEval.winPercent : 50
+const activeBestMove = bestMove
+const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
+
 
   return (
     <main className="min-h-screen bg-[#121614] text-[#F5F3EE] p-6 flex flex-col items-center gap-6">
@@ -156,14 +170,16 @@ export default function App() {
         </div>
 
         <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
-          <Chessboard
-            options={{
-              position: currentFen,
-              allowDragging: false,
-              lightSquareStyle: { backgroundColor: '#EFECE4' },
-              darkSquareStyle: { backgroundColor: '#2D6A4F' },
-            }}
-          />
+<Chessboard
+  options={{
+    position: currentFen,
+    allowDragging: false,
+    arrows,
+    lightSquareStyle: { backgroundColor: '#EFECE4' },
+    darkSquareStyle: { backgroundColor: '#2D6A4F' },
+  }}
+/>
+
         </div>
       </div>
 
