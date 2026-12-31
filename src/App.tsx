@@ -9,8 +9,14 @@ import {
   GRADE_META,
   type AnalyzedMove,
 } from './engine/gameAnalyzer'
-import { buildCoachComment, COACHES, type CoachId } from './engine/coachCommentary'
+import {
+  buildCoachComment,
+  COACHES,
+  formatUciHint,
+  type CoachId,
+} from './engine/coachCommentary'
 import { computeBoardMarkers } from './engine/boardMarkers'
+import { CoachAvatar } from './components/CoachAvatar'
 
 const SAMPLE_PGN = `[Event "Partie test"]
 [White "Joueur A"]
@@ -20,6 +26,12 @@ const SAMPLE_PGN = `[Event "Partie test"]
 
 const DEPTHS = [12, 14, 16, 18] as const
 
+interface MoveSuggestion {
+  uci: string
+  san: string
+  scoreLabel: string
+}
+
 function formatScore(ev: EngineEval | null): string {
   if (!ev) return '—'
   if (ev.mate !== null) return `M${Math.abs(ev.mate)}`
@@ -28,15 +40,55 @@ function formatScore(ev: EngineEval | null): string {
   return `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`
 }
 
-function parseUciArrow(uci: string | null | undefined) {
-  if (!uci || uci.length < 4) return []
-  return [
-    {
-      startSquare: uci.slice(0, 2),
-      endSquare: uci.slice(2, 4),
-      color: 'rgba(45, 138, 86, 0.85)',
-    },
-  ]
+function uciToSan(fen: string, uci: string): string {
+  if (uci.length < 4) return uci
+  try {
+    const g = new Chess(fen)
+    const m = g.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? (uci[4] as 'q' | 'r' | 'b' | 'n') : undefined,
+    })
+    return m?.san ?? uci
+  } catch {
+    return uci
+  }
+}
+
+function buildTopTwoSuggestions(
+  fen: string,
+  bestMoveUci: string | null,
+  engineEval: EngineEval | null
+): MoveSuggestion[] {
+  const result: MoveSuggestion[] = []
+  const baseLabel = formatScore(engineEval)
+
+  if (bestMoveUci && bestMoveUci.length >= 4) {
+    result.push({
+      uci: bestMoveUci,
+      san: uciToSan(fen, bestMoveUci),
+      scoreLabel: baseLabel,
+    })
+  }
+
+  try {
+    const g = new Chess(fen)
+    const legal = g.moves({ verbose: true })
+    for (const m of legal) {
+      const uci = `${m.from}${m.to}${m.promotion ?? ''}`
+      if (uci === bestMoveUci) continue
+      result.push({
+        uci,
+        san: m.san,
+        scoreLabel: 'Alt.',
+      })
+      if (result.length >= 2) break
+    }
+  } catch {
+    // FEN invalide
+  }
+
+  return result.slice(0, 2)
 }
 
 export default function App() {
@@ -47,6 +99,7 @@ export default function App() {
   const [coachId, setCoachId] = useState<CoachId>('soavina')
   const [showThreats, setShowThreats] = useState(true)
   const [showPieceColors, setShowPieceColors] = useState(true)
+  const [showProposals, setShowProposals] = useState(true)
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
@@ -93,19 +146,25 @@ export default function App() {
     targetSquare: string | null
   }) => {
     if (!targetSquare || analyzing) return false
-
     const game = new Chess(currentFen)
-    const move = game.move({
-      from: sourceSquare,
-      to: targetSquare,
-      promotion: 'q',
-    })
-
+    const move = game.move({ from: sourceSquare, to: targetSquare, promotion: 'q' })
     if (!move) return false
-
     setSandboxFen(game.fen())
     setSandboxHistory((prev) => [...prev, move.san])
     return true
+  }
+
+  const previewProposalOnBoard = (uci: string) => {
+    if (uci.length < 4 || analyzing) return
+    const game = new Chess(currentFen)
+    const move = game.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      promotion: uci.length > 4 ? (uci[4] as 'q' | 'r' | 'b' | 'n') : 'q',
+    })
+    if (!move) return
+    setSandboxFen(game.fen())
+    setSandboxHistory((prev) => [...prev, move.san])
   }
 
   useEffect(() => {
@@ -225,21 +284,29 @@ export default function App() {
       ? engineEval.winPercent
       : 50
 
-  const activeBestMove = bestMove
-  const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
+  const topTwoProposals = useMemo(
+    () => buildTopTwoSuggestions(currentFen, bestMove, engineEval),
+    [currentFen, bestMove, engineEval]
+  )
+
+  const proposalArrows = useMemo(() => {
+    if (!showProposals) return []
+    const colors = ['rgba(45, 138, 86, 0.9)', 'rgba(56, 189, 248, 0.78)']
+    return topTwoProposals.slice(0, 2).map((item, idx) => ({
+      startSquare: item.uci.slice(0, 2),
+      endSquare: item.uci.slice(2, 4),
+      color: colors[idx],
+    }))
+  }, [topTwoProposals, showProposals])
 
   const boardMarkers = useMemo(
-    () =>
-      computeBoardMarkers(currentFen, {
-        showThreats,
-        showPieceColors,
-      }),
+    () => computeBoardMarkers(currentFen, { showThreats, showPieceColors }),
     [currentFen, showThreats, showPieceColors]
   )
 
   const combinedArrows = useMemo(
-    () => [...arrows, ...boardMarkers.threatArrows],
-    [arrows, boardMarkers.threatArrows]
+    () => [...proposalArrows, ...boardMarkers.threatArrows],
+    [proposalArrows, boardMarkers.threatArrows]
   )
 
   const activeCoach = COACHES.find((c) => c.id === coachId) ?? COACHES[0]
@@ -248,7 +315,7 @@ export default function App() {
     currentAnalyzed,
     isExploring,
     sandboxHistory,
-    activeBestMove
+    topTwoProposals.map((p) => p.uci)
   )
 
   const graphPoints = useMemo(() => {
@@ -299,7 +366,7 @@ export default function App() {
         </div>
       </header>
 
-      <div className="w-full max-w-[1000px] grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+      <div className="w-full max-w-[1000px] grid grid-cols-1 lg:grid-cols-[1fr_350px] gap-6 items-start">
         <section className="flex flex-col items-center gap-4">
           <label
             onDragOver={(e) => e.preventDefault()}
@@ -352,6 +419,17 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-emerald-900/60 px-3 py-2 rounded-xl">
             <button
               type="button"
+              onClick={() => setShowProposals((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg border transition ${
+                showProposals
+                  ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
+                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+              }`}
+            >
+              2 propositions
+            </button>
+            <button
+              type="button"
               onClick={() => setShowThreats((v) => !v)}
               className={`px-2.5 py-1 rounded-lg border transition ${
                 showThreats
@@ -366,7 +444,7 @@ export default function App() {
               onClick={() => setShowPieceColors((v) => !v)}
               className={`px-2.5 py-1 rounded-lg border transition ${
                 showPieceColors
-                  ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
+                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
                   : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
               }`}
             >
@@ -392,7 +470,6 @@ export default function App() {
             <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
             <span>Win% : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
             <span>Prof. : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
-            <span>Meilleur : <strong>{activeBestMove ?? '…'}</strong></span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -467,22 +544,16 @@ export default function App() {
             <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
               <svg viewBox="0 0 300 100" className="w-full h-24 overflow-visible">
                 <line x1="0" y1="50" x2="300" y2="50" stroke="#2D8A56" strokeOpacity="0.4" strokeDasharray="3 3" />
-                <polyline
-                  fill="none"
-                  stroke="#F5F3EE"
-                  strokeWidth="2"
-                  points={graphPoints}
-                />
+                <polyline fill="none" stroke="#F5F3EE" strokeWidth="2" points={graphPoints} />
               </svg>
             </div>
           )}
 
-          <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2">
+          {/* Personnage coach façon Chess.com */}
+          <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="h-7 w-7 rounded-full bg-[#2D8A56]/25 border border-[#2D8A56] flex items-center justify-center text-[11px] font-bold">
-                  {activeCoach.badge}
-                </span>
+              <div className="flex items-center gap-2.5">
+                <CoachAvatar coachId={activeCoach.id} mood={coachComment.mood} />
                 <div>
                   <div className="text-xs font-semibold">{activeCoach.name}</div>
                   <div className="text-[10px] text-[#F5F3EE]/55">{activeCoach.role}</div>
@@ -492,6 +563,7 @@ export default function App() {
                 {COACHES.map((c) => (
                   <button
                     key={c.id}
+                    type="button"
                     onClick={() => setCoachId(c.id)}
                     className={`px-2 py-0.5 rounded text-[10px] border transition ${
                       coachId === c.id
@@ -507,9 +579,33 @@ export default function App() {
 
             <div className="text-xs font-semibold text-[#F5F3EE]">{coachComment.headline}</div>
             <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">{coachComment.detail}</p>
-            {coachComment.suggestion && (
-              <div className="text-[11px] font-mono text-[#6EE7B7] bg-[#2D8A56]/15 border border-[#2D8A56]/40 rounded px-2 py-1">
-                {coachComment.suggestion}
+
+            {/* 2 propositions cliquables */}
+            {topTwoProposals.length > 0 && (
+              <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-900/40">
+                <span className="text-[10px] uppercase tracking-wider text-[#F5F3EE]/50">
+                  2 propositions pour la suite
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {topTwoProposals.map((prop, idx) => (
+                    <button
+                      key={prop.uci}
+                      type="button"
+                      onClick={() => previewProposalOnBoard(prop.uci)}
+                      className={`px-2 py-1.5 rounded-lg border text-left font-mono text-[11px] transition flex items-center justify-between ${
+                        idx === 0
+                          ? 'bg-[#2D8A56]/20 border-[#2D8A56]/70 text-[#A7F3D0] hover:bg-[#2D8A56]/35'
+                          : 'bg-sky-500/15 border-sky-400/50 text-sky-200 hover:bg-sky-500/25'
+                      }`}
+                      title={`Tester ${formatUciHint(prop.uci)} en variante`}
+                    >
+                      <span>
+                        #{idx + 1} <strong>{prop.san}</strong>
+                      </span>
+                      <span className="text-[10px] opacity-80">{prop.scoreLabel}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

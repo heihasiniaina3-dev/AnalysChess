@@ -8,6 +8,7 @@ export interface CoachProfile {
   role: string
   badge: string
   tone: 'encouraging' | 'strict' | 'tactical'
+  accent: string
 }
 
 export const COACHES: CoachProfile[] = [
@@ -17,6 +18,7 @@ export const COACHES: CoachProfile[] = [
     role: 'Pédagogue',
     badge: 'SG',
     tone: 'encouraging',
+    accent: '#2D8A56',
   },
   {
     id: 'rakoto',
@@ -24,6 +26,7 @@ export const COACHES: CoachProfile[] = [
     role: 'Exigeant',
     badge: 'MR',
     tone: 'strict',
+    accent: '#D64545',
   },
   {
     id: 'fara',
@@ -31,39 +34,52 @@ export const COACHES: CoachProfile[] = [
     role: 'Calcul',
     badge: 'FT',
     tone: 'tactical',
+    accent: '#EAB308',
   },
 ]
 
-function formatBestMoveHint(uci: string | null | undefined): string {
+export function formatUciHint(uci: string | null | undefined): string {
   if (!uci || uci.length < 4) return ''
   const promo = uci.length > 4 ? `=${uci[4].toUpperCase()}` : ''
-  return `${uci.slice(0, 2)} → ${uci.slice(2, 4)}${promo}`
+  return `${uci.slice(0, 2)}→${uci.slice(2, 4)}${promo}`
 }
+
+export type CoachMood = 'happy' | 'neutral' | 'alert'
 
 export function buildCoachComment(
   coachId: CoachId,
   move: AnalyzedMove | null,
   isExploring: boolean,
   sandboxHistory: string[],
-  bestMoveUci: string | null
-): { headline: string; detail: string; suggestion: string | null } {
+  candidateUcis: string[]
+): {
+  headline: string
+  detail: string
+  suggestions: string[]
+  mood: CoachMood
+} {
   const coach = COACHES.find((c) => c.id === coachId) ?? COACHES[0]
-  const bestHint = formatBestMoveHint(move?.bestMoveUci ?? bestMoveUci)
+  const suggestions = candidateUcis
+    .map(formatUciHint)
+    .filter(Boolean)
+    .slice(0, 2)
 
   if (isExploring) {
     const lastMove = sandboxHistory[sandboxHistory.length - 1] ?? 'ce coup'
     return {
-      headline: `${coach.name} explore la variante`,
-      detail: `Après ${lastMove}, l’évaluation locale est recalculée sur place. Reviens à la partie dès que tu veux comparer.`,
-      suggestion: bestHint ? `Meilleure suite : ${bestHint}` : null,
+      headline: `${coach.name} teste la variante`,
+      detail: `Après ${lastMove}, Stockfish propose deux suites locales. Reviens à la partie dès que tu veux comparer.`,
+      suggestions,
+      mood: 'neutral',
     }
   }
 
   if (!move) {
     return {
-      headline: `${coach.name} est prêt`,
-      detail: 'Lance « Analyser tout » ou clique sur un coup pour obtenir un commentaire détaillé.',
-      suggestion: bestHint ? `Coup candidat : ${bestHint}` : null,
+      headline: `${coach.name} observe la position`,
+      detail: 'Clique sur « Analyser tout » ou navigue coup par coup pour voir les réactions et 2 idées.',
+      suggestions,
+      mood: 'neutral',
     }
   }
 
@@ -79,21 +95,23 @@ export function buildCoachComment(
     case 'best': {
       const headline =
         coach.tone === 'strict'
-          ? `${move.san} : conforme à la ligne.`
+          ? `${move.san} : ligne exacte.`
           : coach.tone === 'tactical'
-            ? `${move.san} : frappe propre !`
-            : `${move.san} : excellent coup !`
+            ? `${move.san} : coup tranchant !`
+            : `${move.san} : excellent choix !`
       return {
         headline,
-        detail: `Aucune perte notable (${lossText} de Win%). Position à ${evalText}.`,
-        suggestion: null,
+        detail: `Zéro perte notable (${lossText} de Win%). Éval : ${evalText}.`,
+        suggestions,
+        mood: 'happy',
       }
     }
     case 'inaccuracy': {
       return {
-        headline: `${move.san} : petite imprécision`,
-        detail: `Tu laisses filer ${lossText} de Win% (${evalText}).`,
-        suggestion: bestHint ? `Meilleur coup : ${bestHint}` : null,
+        headline: `${move.san} : imprécision`,
+        detail: `Tu perds ${lossText} de Win% (${evalText}). Regarde les 2 alternatives ci-dessous.`,
+        suggestions,
+        mood: 'neutral',
       }
     }
     case 'mistake': {
@@ -101,26 +119,26 @@ export function buildCoachComment(
         headline: `${move.san} : erreur`,
         detail:
           coach.tone === 'strict'
-            ? `Trop permissif : -${lossText} de Win%. Il fallait punir ou défendre plus vite.`
-            : `Erreur notable (-${lossText} de Win%). Vérifie la réplique adverse.`,
-        suggestion: bestHint ? `À jouer plutôt : ${bestHint}` : null,
+            ? `-${lossText} de Win% : trop lent. Il fallait réagir plus vite.`
+            : `Erreur (-${lossText} de Win%). Vérifie la contre-attaque adverse.`,
+        suggestions,
+        mood: 'alert',
       }
     }
     case 'blunder': {
       return {
-        headline: `${move.san} : grosse gaffe`,
-        detail: `Chute de ${lossText} de Win% (${evalText}). C’est le tournant à revoir en variante.`,
-        suggestion: bestHint ? `Meilleur coup : ${bestHint}` : null,
+        headline: `${move.san} : gaffe !`,
+        detail: `Chute de ${lossText} de Win% (${evalText}). Rejoue la position en variante.`,
+        suggestions,
+        mood: 'alert',
       }
     }
     default: {
       return {
         headline: `${move.san} : bon coup`,
-        detail: `Coup solide (écart de ${lossText}). L’équilibre reste lisible à ${evalText}.`,
-        suggestion:
-          bestHint && move.bestMoveUci !== move.uci
-            ? `Encore plus précis : ${bestHint}`
-            : null,
+        detail: `Coup solide (écart ${lossText}). Éval : ${evalText}.`,
+        suggestions,
+        mood: 'happy',
       }
     }
   }
