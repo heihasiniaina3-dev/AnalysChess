@@ -1,146 +1,322 @@
-export type EngineEval = {
+export interface EngineEval {
   fen: string
+  cp: number | null
+  mate: number | null
   depth: number
-  cp: number | null // centipions (positif = avantage Blancs)
-  mate: number | null // coups jusqu'au mat (positif = Blancs, négatif = Noirs)
-  winPercent: number // 0..100 du point de vue des Blancs
+  winPercent: number
   bestMove: string | null
 }
 
-function cpToWinPercent(cp: number): number {
-  const clamped = Math.max(-1500, Math.min(1500, cp))
-  const win = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1)
-  return Number(win.toFixed(1))
+export interface EnginePvCandidate {
+  uci: string
+  cp: number | null
+  mate: number | null
+  multipv: number
+}
+
+type EvalCallback = (ev: EngineEval) => void
+
+interface PendingJob {
+  fen: string
+  depth: number
+  onUpdate?: EvalCallback
+  resolve: (ev: EngineEval) => void
+  latest: EngineEval | null
+}
+
+function cpToWinPercent(cp: number | null, mate: number | null): number {
+  if (mate !== null) {
+    return mate > 0 ? 100 : 0
+  }
+  if (cp === null) return 50
+  const win = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1)
+  return Math.max(0, Math.min(100, win))
+}
+
+function parseInfoLine(
+  line: string,
+  fen: string
+): {
+  multipv: number
+  depth: number
+  cp: number | null
+  mate: number | null
+  pvUci: string | null
+} | null {
+  if (!line.startsWith('info ') || !line.includes(' score ')) return null
+
+  const depthMatch = line.match(/\bdepth (\d+)/)
+  const multipvMatch = line.match(/\bmultipv (\d+)/)
+  const cpMatch = line.match(/\bscore cp (-?\d+)/)
+  const mateMatch = line.match(/\bscore mate (-?\d+)/)
+  const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/)
+
+  const depth = depthMatch ? Number(depthMatch[1]) : 0
+  const multipv = multipvMatch ? Number(multipvMatch[1]) : 1
+
+  let cp: number | null = cpMatch ? Number(cpMatch[1]) : null
+  const mate: number | null = mateMatch ? Number(mateMatch[1]) : null
+
+  const turn = fen.split(' ')[1]
+  const sign = turn === 'b' ? -1 : 1
+  if (cp !== null) cp *= sign
+  const normMate = mate !== null ? mate * sign : null
+
+  return {
+    multipv,
+    depth,
+    cp,
+    mate: normMate,
+    pvUci: pvMatch ? pvMatch[1] : null,
+  }
 }
 
 export class StockfishEngine {
   private worker: Worker | null = null
   private ready = false
-  private pendingFen: string | null = null
-  private pendingDepth = 14
-  private currentFen: string | null = null
-  private currentDepth = 14
-  private onEval: ((ev: EngineEval) => void) | null = null
+  private queue: Array<() => void> = []
+  private currentJob: PendingJob | null = null
+  private multiPvJob: {
+    fen: string
+    resolve: (list: EnginePvCandidate[]) => void
+    candidates: Map<number, EnginePvCandidate>
+  } | null = null
+  private workerUrl: string
 
-  constructor(workerUrl: string) {
-    this.worker = new Worker(workerUrl)
-    this.worker.onmessage = (event: MessageEvent<string>) => {
-      const line = typeof event.data === 'string' ? event.data : ''
-      this.handleLine(line)
-    }
-    this.post('uci')
+  constructor(workerUrl = '/stockfish/stockfish-19-lite-single.js') {
+    this.workerUrl = workerUrl
+    this.initWorker()
   }
 
-  private post(cmd: string) {
-    this.worker?.postMessage(cmd)
+  private initWorker() {
+    if (typeof Worker === 'undefined') return
+    try {
+      const worker = new Worker(this.workerUrl)
+      this.worker = worker
+
+      worker.onmessage = (event: MessageEvent) => {
+        const raw = typeof event.data === 'string' ? event.data : String(event.data ?? '')
+        this.handleLine(raw.trim())
+      }
+
+      worker.onerror = () => {
+        this.flushCurrentJobWithFallback()
+        this.flushMultiPvWithFallback()
+      }
+
+      worker.postMessage('uci')
+    } catch {
+      this.worker = null
+    }
   }
 
   private handleLine(line: string) {
+    if (!line) return
+
     if (line === 'uciok') {
-      this.post('setoption name MultiPV value 1')
-      this.post('isready')
+      this.worker?.postMessage('setoption name MultiPV value 1')
+      this.worker?.postMessage('isready')
       return
     }
+
     if (line === 'readyok') {
       this.ready = true
-      if (this.pendingFen) {
-        const fen = this.pendingFen
-        const depth = this.pendingDepth
-        this.pendingFen = null
-        this.startSearch(fen, depth)
+      this.drainQueue()
+      return
+    }
+
+    if (this.multiPvJob) {
+      const parsed = parseInfoLine(line, this.multiPvJob.fen)
+      if (parsed?.pvUci) {
+        this.multiPvJob.candidates.set(parsed.multipv, {
+          uci: parsed.pvUci,
+          cp: parsed.cp,
+          mate: parsed.mate,
+          multipv: parsed.multipv,
+        })
+      }
+
+      if (line.startsWith('bestmove ')) {
+        const parts = line.split(/\s+/)
+        const best: string | null = parts[1] && parts[1] !== '(none)' ? parts[1] : null
+        const map = this.multiPvJob.candidates
+        if (best && !map.has(1)) {
+          map.set(1, { uci: best, cp: null, mate: null, multipv: 1 })
+        }
+        const sorted = Array.from(map.values()).sort((a, b) => a.multipv - b.multipv)
+        const resolve = this.multiPvJob.resolve
+        this.multiPvJob = null
+        this.worker?.postMessage('setoption name MultiPV value 1')
+        resolve(sorted)
+        this.drainQueue()
       }
       return
     }
 
-    if (!this.currentFen || !this.onEval) return
+    const job = this.currentJob
+    if (!job) return
 
-    const turn = this.currentFen.split(' ')[1] ?? 'w'
-    const sign = turn === 'w' ? 1 : -1
-
-    if (line.startsWith('info ') && line.includes(' score ')) {
-      const depthMatch = line.match(/\bdepth (\d+)/)
-      const depth = depthMatch ? Number(depthMatch[1]) : 0
-
-      const mateMatch = line.match(/\bscore mate (-?\d+)/)
-      const cpMatch = line.match(/\bscore cp (-?\d+)/)
-
-      if (mateMatch) {
-        const mate = Number(mateMatch[1]) * sign
-        const winPercent = mate > 0 ? 100 : 0
-        this.onEval({
-          fen: this.currentFen,
-          depth,
-          cp: null,
-          mate,
-          winPercent,
-          bestMove: null,
-        })
-      } else if (cpMatch) {
-        const cp = Number(cpMatch[1]) * sign
-        this.onEval({
-          fen: this.currentFen,
-          depth,
-          cp,
-          mate: null,
-          winPercent: cpToWinPercent(cp),
-          bestMove: null,
-        })
+    const parsed = parseInfoLine(line, job.fen)
+    if (parsed && parsed.multipv === 1) {
+      const ev: EngineEval = {
+        fen: job.fen,
+        cp: parsed.cp,
+        mate: parsed.mate,
+        depth: parsed.depth,
+        winPercent: cpToWinPercent(parsed.cp, parsed.mate),
+        bestMove: job.latest?.bestMove ?? null,
       }
-    } else if (line.startsWith('bestmove ')) {
-      const bestMove = line.split(' ')[1] ?? null
-      this.onEval({
-        fen: this.currentFen,
-        depth: this.currentDepth,
-        cp: null,
-        mate: null,
-        winPercent: 50,
-        bestMove,
-      })
+      job.latest = ev
+      job.onUpdate?.(ev)
+    }
+
+    if (line.startsWith('bestmove ')) {
+      const parts = line.split(/\s+/)
+      const bestMove: string | null = parts[1] && parts[1] !== '(none)' ? parts[1] : null
+      const finalEval: EngineEval = job.latest
+        ? { ...job.latest, bestMove }
+        : {
+            fen: job.fen,
+            cp: null,
+            mate: null,
+            depth: 0,
+            winPercent: 50,
+            bestMove,
+          }
+
+      job.latest = finalEval
+      job.onUpdate?.(finalEval)
+      this.currentJob = null
+      job.resolve(finalEval)
+      this.drainQueue()
     }
   }
 
-  evaluate(fen: string, depth: number, onEval: (ev: EngineEval) => void) {
-    this.onEval = onEval
-    this.pendingFen = fen
-    this.pendingDepth = depth
-
-    if (!this.ready) return
-
-    this.post('stop')
-    this.startSearch(fen, depth)
-  }
-
-  private startSearch(fen: string, depth: number) {
-    this.currentFen = fen
-    this.currentDepth = depth
-    this.post(`position fen ${fen}`)
-    this.post(`go depth ${depth}`)
-  }
-  evaluateOnce(fen: string, depth: number): Promise<EngineEval> {
-    return new Promise((resolve) => {
-      let lastEval: EngineEval = {
-        fen,
-        depth: 0,
+  private flushCurrentJobWithFallback() {
+    if (!this.currentJob) return
+    const job = this.currentJob
+    this.currentJob = null
+    job.resolve(
+      job.latest ?? {
+        fen: job.fen,
         cp: null,
         mate: null,
+        depth: 0,
         winPercent: 50,
         bestMove: null,
       }
+    )
+  }
 
-      this.evaluate(fen, depth, (ev) => {
-        if (ev.fen !== fen) return
-        if (ev.bestMove) {
-          resolve({ ...lastEval, bestMove: ev.bestMove })
-        } else {
-          lastEval = ev
+  private flushMultiPvWithFallback() {
+    if (!this.multiPvJob) return
+    const job = this.multiPvJob
+    this.multiPvJob = null
+    job.resolve(Array.from(job.candidates.values()))
+  }
+
+  private enqueue(task: () => void) {
+    this.queue.push(task)
+    if (this.ready) {
+      this.drainQueue()
+    }
+  }
+
+  private drainQueue() {
+    if (!this.ready || !this.worker) return
+    if (this.currentJob || this.multiPvJob) return
+    const next = this.queue.shift()
+    if (next) next()
+  }
+
+  evaluate(fen: string, depth: number, onUpdate?: EvalCallback): void {
+    if (!this.worker) return
+
+    if (this.currentJob) {
+      this.worker.postMessage('stop')
+      this.flushCurrentJobWithFallback()
+    }
+
+    this.enqueue(() => {
+      if (!this.worker) return
+      const job: PendingJob = {
+        fen,
+        depth,
+        onUpdate,
+        resolve: () => {},
+        latest: null,
+      }
+      this.currentJob = job
+      this.worker.postMessage('setoption name MultiPV value 1')
+      this.worker.postMessage(`position fen ${fen}`)
+      this.worker.postMessage(`go depth ${depth}`)
+    })
+  }
+
+  evaluateOnce(fen: string, depth: number): Promise<EngineEval> {
+    return new Promise((resolve) => {
+      if (!this.worker) {
+        resolve({ fen, cp: null, mate: null, depth: 0, winPercent: 50, bestMove: null })
+        return
+      }
+
+      this.enqueue(() => {
+        if (!this.worker) {
+          resolve({ fen, cp: null, mate: null, depth: 0, winPercent: 50, bestMove: null })
+          return
         }
+        const job: PendingJob = {
+          fen,
+          depth,
+          resolve,
+          latest: null,
+        }
+        this.currentJob = job
+        this.worker.postMessage('setoption name MultiPV value 1')
+        this.worker.postMessage(`position fen ${fen}`)
+        this.worker.postMessage(`go depth ${depth}`)
       })
     })
   }
 
-  terminate() {
-    this.post('stop')
-    this.worker?.terminate()
-    this.worker = null
+  evaluateTopMoves(
+    fen: string,
+    depth: number,
+    count = 2
+  ): Promise<EnginePvCandidate[]> {
+    return new Promise((resolve) => {
+      if (!this.worker) {
+        resolve([])
+        return
+      }
+
+      const safeCount = Math.max(1, Math.min(4, count))
+      this.enqueue(() => {
+        if (!this.worker) {
+          resolve([])
+          return
+        }
+        this.multiPvJob = {
+          fen,
+          resolve,
+          candidates: new Map(),
+        }
+        this.worker.postMessage(`setoption name MultiPV value ${safeCount}`)
+        this.worker.postMessage(`position fen ${fen}`)
+        this.worker.postMessage(`go depth ${depth}`)
+      })
+    })
+  }
+
+  terminate(): void {
+    this.queue = []
+    this.flushCurrentJobWithFallback()
+    this.flushMultiPvWithFallback()
+    if (this.worker) {
+      this.worker.postMessage('stop')
+      this.worker.terminate()
+      this.worker = null
+    }
+    this.ready = false
   }
 }

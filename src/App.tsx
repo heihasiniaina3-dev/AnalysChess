@@ -21,6 +21,11 @@ import {
   fetchLatestChessComPgn,
   fetchLatestLichessPgn,
 } from './engine/accountImporter'
+import {
+  BaobabHeroBackdrop,
+  LambaStripe,
+  LemurBadge,
+} from './components/MalagasyDecor'
 
 type AppView = 'home' | 'analyze' | 'connect' | 'donate'
 
@@ -191,8 +196,12 @@ export default function App() {
   const [view, setView] = useState<AppView>('home')
 
   // Comptes Lichess / Chess.com
-  const [lichessUser, setLichessUser] = useState(() => localStorage.getItem('analizygasy_lichess') ?? '')
-  const [chessComUser, setChessComUser] = useState(() => localStorage.getItem('analizygasy_chesscom') ?? '')
+  const [lichessUser, setLichessUser] = useState(
+    () => localStorage.getItem('analizygasy_lichess') ?? ''
+  )
+  const [chessComUser, setChessComUser] = useState(
+    () => localStorage.getItem('analizygasy_chesscom') ?? ''
+  )
   const [accountStatus, setAccountStatus] = useState<string | null>(null)
   const [accountError, setAccountError] = useState<string | null>(null)
   const [importingAccount, setImportingAccount] = useState(false)
@@ -496,25 +505,25 @@ export default function App() {
   }, [analysis])
 
   return (
-    <main className="min-h-screen bg-[#121614] text-[#F5F3EE] p-6 flex flex-col items-center gap-6">
-      <header className="w-full max-w-[1000px] flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-emerald-900/60 pb-4">
+    <main className="min-h-screen bg-[#14110E] text-[#F4EFE6] p-6 flex flex-col items-center gap-6">
+      <header className="w-full max-w-[1000px] flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-amber-700/40 pb-4">
         <button
           type="button"
           onClick={() => setView('home')}
           className="flex items-center gap-3 text-left group"
         >
-          <div className="flex h-9 w-9 overflow-hidden rounded-lg border border-[#F5F3EE]/20 shadow">
-            <div className="w-1/3 bg-[#F5F3EE]" />
+          <div className="flex h-9 w-9 overflow-hidden rounded-lg border border-[#F4EFE6]/25 shadow">
+            <div className="w-1/3 bg-[#F4EFE6]" />
             <div className="w-2/3 flex flex-col">
-              <div className="h-1/2 bg-[#D64545]" />
+              <div className="h-1/2 bg-[#C94A38]" />
               <div className="h-1/2 bg-[#2D8A56]" />
             </div>
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight group-hover:text-[#A7F3D0] transition">
-              Analizy<span className="text-[#2D8A56]">Gasy</span>
+            <h1 className="text-2xl font-bold tracking-tight group-hover:text-amber-300 transition">
+              Analizy<span className="text-[#D9822B]">Gasy</span>
             </h1>
-            <p className="text-xs text-[#F5F3EE]/60">
+            <p className="text-xs text-[#F4EFE6]/65">
               Analyse d’échecs locale • Stockfish WASM • 0 € serveur
             </p>
           </div>
@@ -526,8 +535,8 @@ export default function App() {
             onClick={() => setView('home')}
             className={`px-3 py-1.5 rounded-lg text-xs border transition ${
               view === 'home'
-                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
-                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+                ? 'bg-[#D9822B] border-[#D9822B] text-[#14110E] font-semibold'
+                : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/85 hover:border-amber-400'
             }`}
           >
             Accueil
@@ -537,8 +546,8 @@ export default function App() {
             onClick={() => setView('analyze')}
             className={`px-3 py-1.5 rounded-lg text-xs border transition ${
               view === 'analyze'
-                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
-                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+                ? 'bg-[#2D8A56] border-[#2D8A56] text-white font-semibold'
+                : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/85 hover:border-[#2D8A56]'
             }`}
           >
             Analyser
@@ -548,8 +557,8 @@ export default function App() {
             onClick={() => setView('connect')}
             className={`px-3 py-1.5 rounded-lg text-xs border transition ${
               view === 'connect'
-                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
-                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+                ? 'bg-[#2D8A56] border-[#2D8A56] text-white font-semibold'
+                : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/85 hover:border-sky-400'
             }`}
           >
             Relier le compte
@@ -559,23 +568,23 @@ export default function App() {
             onClick={() => setView('donate')}
             className={`px-3 py-1.5 rounded-lg text-xs border transition ${
               view === 'donate'
-                ? 'bg-[#D64545] border-[#D64545] text-white'
-                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#D64545]'
+                ? 'bg-[#C94A38] border-[#C94A38] text-white font-semibold'
+                : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/85 hover:border-[#C94A38]'
             }`}
           >
             Donation
           </button>
 
           {view === 'analyze' && (
-            <div className="flex items-center gap-1 ml-2 pl-2 border-l border-emerald-900/60">
+            <div className="flex items-center gap-1 ml-2 pl-2 border-l border-amber-700/45">
               {DEPTHS.map((d) => (
                 <button
                   key={d}
                   onClick={() => setDepth(d)}
                   className={`px-2 py-1 rounded-lg text-xs font-mono border transition ${
                     depth === d
-                      ? 'bg-[#D64545] border-[#D64545] text-white'
-                      : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+                      ? 'bg-[#C94A38] border-[#C94A38] text-white'
+                      : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/80 hover:border-amber-400'
                   }`}
                 >
                   {d}
@@ -586,32 +595,48 @@ export default function App() {
         </nav>
       </header>
 
+      <div className="w-full max-w-[1000px] -mt-3">
+        <LambaStripe />
+      </div>
+
       {view === 'home' && (
-        <section className="w-full max-w-[1000px] flex flex-col gap-6 py-4">
-          <div className="bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-2">
-            <span className="text-xs font-mono uppercase tracking-wider text-[#6EE7B7]">
-              Bienvenue sur AnalizyGasy
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-bold">
-              Comprends tes parties d’échecs avec un coach local
-            </h2>
-            <p className="text-sm text-[#F5F3EE]/75 max-w-2xl">
-              Choisis une action : lance l’analyse PGN complète, relie ton compte Lichess ou Chess.com pour importer tes parties, ou soutiens le projet.
-            </p>
+        <section className="w-full max-w-[1000px] flex flex-col gap-6 py-2">
+          <div className="relative overflow-hidden rounded-2xl border border-amber-700/45 bg-[#1D1814]">
+            <BaobabHeroBackdrop />
+            <div className="p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-mono uppercase tracking-wider text-amber-300">
+                  Allée des Baobabs • AnalizyGasy
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-bold text-[#F4EFE6]">
+                  Comprends tes parties d’échecs avec un coach malgache
+                </h2>
+                <p className="text-sm text-[#F4EFE6]/75 max-w-2xl">
+                  Analyse locale Stockfish 19 WASM, import Lichess &amp; Chess.com, et soutien direct au projet.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 shrink-0 bg-[#14110E]/85 border border-amber-600/40 rounded-2xl px-4 py-2">
+                <LemurBadge className="w-14 h-14" />
+                <div className="text-xs">
+                  <div className="font-semibold text-amber-200">Maky Tactique</div>
+                  <div className="text-[#F4EFE6]/65">Prêt pour la partie</div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <button
               type="button"
               onClick={() => setView('analyze')}
-              className="bg-[#1A201D] border border-[#2D8A56]/60 hover:border-[#6EE7B7] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
+              className="bg-[#1D1814] border border-[#2D8A56]/60 hover:border-[#6EE7B7] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#2D8A56]/25 text-[#6EE7B7] w-fit">
                   01 • ANALYSER
                 </span>
                 <h3 className="text-xl font-bold">Analyser une partie</h3>
-                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                <p className="text-xs text-[#F4EFE6]/75 leading-relaxed">
                   Importe un fichier PGN, inspecte les gaffes, erreurs et meilleurs coups avec Stockfish 19 WASM, les flèches de propositions et la bulle du coach.
                 </p>
               </div>
@@ -621,14 +646,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setView('connect')}
-              className="bg-[#1A201D] border border-sky-500/50 hover:border-sky-300 rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
+              className="bg-[#1D1814] border border-sky-500/50 hover:border-sky-300 rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-200 w-fit">
                   02 • RELIER LE COMPTE
                 </span>
                 <h3 className="text-xl font-bold">Lichess &amp; Chess.com</h3>
-                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                <p className="text-xs text-[#F4EFE6]/75 leading-relaxed">
                   Associe tes pseudos Lichess et Chess.com pour récupérer automatiquement ta dernière partie et l’envoyer dans l’analyseur.
                 </p>
               </div>
@@ -638,14 +663,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setView('donate')}
-              className="bg-[#1A201D] border border-[#D64545]/60 hover:border-[#FCA5A5] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
+              className="bg-[#1D1814] border border-[#C94A38]/60 hover:border-[#FCA5A5] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#D64545]/25 text-[#FCA5A5] w-fit">
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#C94A38]/25 text-[#FCA5A5] w-fit">
                   03 • DONATION
                 </span>
                 <h3 className="text-xl font-bold">Soutenir AnalizyGasy</h3>
-                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                <p className="text-xs text-[#F4EFE6]/75 leading-relaxed">
                   Aide à financer l’hébergement statique, les mises à jour du moteur et les futurs outils pédagogiques.
                 </p>
               </div>
@@ -656,26 +681,26 @@ export default function App() {
       )}
 
       {view === 'connect' && (
-        <section className="w-full max-w-[720px] bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-5">
+        <section className="w-full max-w-[720px] bg-[#1D1814] border border-amber-700/45 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-xl font-bold">Relier le compte</h2>
-              <p className="text-xs text-[#F5F3EE]/70">
+              <p className="text-xs text-[#F4EFE6]/70">
                 Entre ton pseudo Lichess et ton pseudo Chess.com pour importer ta dernière partie.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setView('home')}
-              className="px-3 py-1.5 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56]"
+              className="px-3 py-1.5 rounded-lg text-xs bg-[#14110E] border border-amber-700/45 hover:border-amber-400"
             >
               ← Retour accueil
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
-              <label htmlFor="lichess-input" className="text-sm font-semibold text-[#F5F3EE]">
+            <div className="bg-[#14110E] border border-amber-700/45 rounded-xl p-4 flex flex-col gap-3">
+              <label htmlFor="lichess-input" className="text-sm font-semibold text-[#F4EFE6]">
                 Compte Lichess
               </label>
               <input
@@ -684,7 +709,7 @@ export default function App() {
                 value={lichessUser}
                 onChange={(e) => setLichessUser(e.target.value)}
                 placeholder="ex: DrNykterstein"
-                className="px-3 py-2 rounded-lg bg-[#1A201D] border border-emerald-900 text-sm text-[#F5F3EE] focus:outline-none focus:border-[#2D8A56]"
+                className="px-3 py-2 rounded-lg bg-[#1D1814] border border-amber-700/45 text-sm text-[#F4EFE6] focus:outline-none focus:border-[#2D8A56]"
               />
               <button
                 type="button"
@@ -696,8 +721,8 @@ export default function App() {
               </button>
             </div>
 
-            <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
-              <label htmlFor="chesscom-input" className="text-sm font-semibold text-[#F5F3EE]">
+            <div className="bg-[#14110E] border border-amber-700/45 rounded-xl p-4 flex flex-col gap-3">
+              <label htmlFor="chesscom-input" className="text-sm font-semibold text-[#F4EFE6]">
                 Compte Chess.com
               </label>
               <input
@@ -706,7 +731,7 @@ export default function App() {
                 value={chessComUser}
                 onChange={(e) => setChessComUser(e.target.value)}
                 placeholder="ex: hikaru"
-                className="px-3 py-2 rounded-lg bg-[#1A201D] border border-emerald-900 text-sm text-[#F5F3EE] focus:outline-none focus:border-sky-400"
+                className="px-3 py-2 rounded-lg bg-[#1D1814] border border-amber-700/45 text-sm text-[#F4EFE6] focus:outline-none focus:border-sky-400"
               />
               <button
                 type="button"
@@ -719,11 +744,11 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-emerald-900/40">
+          <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-amber-700/35">
             <button
               type="button"
               onClick={saveAccounts}
-              className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] transition"
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#14110E] border border-amber-700/45 hover:border-amber-400 transition"
             >
               Enregistrer les pseudos
             </button>
@@ -734,18 +759,18 @@ export default function App() {
       )}
 
       {view === 'donate' && (
-        <section className="w-full max-w-[640px] bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-5">
+        <section className="w-full max-w-[640px] bg-[#1D1814] border border-amber-700/45 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h2 className="text-xl font-bold">Donation</h2>
-              <p className="text-xs text-[#F5F3EE]/70">
+              <p className="text-xs text-[#F4EFE6]/70">
                 Soutiens le développement d’AnalizyGasy et de ses coachs locaux.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setView('home')}
-              className="px-3 py-1.5 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56]"
+              className="px-3 py-1.5 rounded-lg text-xs bg-[#14110E] border border-amber-700/45 hover:border-amber-400"
             >
               ← Retour accueil
             </button>
@@ -759,8 +784,8 @@ export default function App() {
                 onClick={() => setDonationAmount(amount)}
                 className={`py-2.5 rounded-xl font-mono text-sm font-bold border transition ${
                   donationAmount === amount
-                    ? 'bg-[#D64545] border-[#D64545] text-white'
-                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/85 hover:border-[#D64545]'
+                    ? 'bg-[#C94A38] border-[#C94A38] text-white'
+                    : 'bg-[#14110E] border-amber-700/45 text-[#F4EFE6]/85 hover:border-[#C94A38]'
                 }`}
               >
                 {amount} €
@@ -768,9 +793,9 @@ export default function App() {
             ))}
           </div>
 
-          <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
-            <div className="text-xs text-[#F5F3EE]/70">
-              Montant sélectionné : <strong className="text-[#F5F3EE]">{donationAmount} €</strong>
+          <div className="bg-[#14110E] border border-amber-700/45 rounded-xl p-4 flex flex-col gap-3">
+            <div className="text-xs text-[#F4EFE6]/70">
+              Montant sélectionné : <strong className="text-[#F4EFE6]">{donationAmount} €</strong>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -787,7 +812,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setView('analyze')}
-                className="px-4 py-2 rounded-lg text-xs bg-[#1A201D] border border-emerald-900 hover:border-[#6EE7B7] transition"
+                className="px-4 py-2 rounded-lg text-xs bg-[#1D1814] border border-amber-700/45 hover:border-amber-400 transition"
               >
                 Retourner analyser une partie
               </button>
@@ -806,9 +831,9 @@ export default function App() {
                 const file = e.dataTransfer.files?.[0]
                 if (file) loadFile(file)
               }}
-              className="w-full max-w-[500px] border-2 border-dashed border-[#2D8A56]/50 bg-[#1A201D] rounded-xl p-3 text-center cursor-pointer hover:border-[#D64545] transition text-sm"
+              className="w-full max-w-[500px] border-2 border-dashed border-amber-600/50 bg-[#1D1814] rounded-xl p-3 text-center cursor-pointer hover:border-[#D9822B] transition text-sm"
             >
-              Glisse un fichier <strong className="text-[#F5F3EE]">.pgn</strong> ici ou clique pour choisir
+              Glisse un fichier <strong className="text-[#F4EFE6]">.pgn</strong> ici ou clique pour choisir
               <input
                 type="file"
                 accept=".pgn,text/plain"
@@ -821,18 +846,18 @@ export default function App() {
             </label>
 
             <div className="flex items-stretch gap-3 w-full max-w-[500px]">
-              <div className="w-7 rounded-lg overflow-hidden border border-[#2D8A56]/40 flex flex-col bg-[#1A201D]">
+              <div className="w-7 rounded-lg overflow-hidden border border-amber-700/45 flex flex-col bg-[#1D1814]">
                 <div
-                  className="bg-[#121614] transition-all duration-300"
+                  className="bg-[#14110E] transition-all duration-300"
                   style={{ height: `${100 - whiteBarPercent}%` }}
                 />
                 <div
-                  className="bg-[#F5F3EE] transition-all duration-300"
+                  className="bg-[#F4EFE6] transition-all duration-300"
                   style={{ height: `${whiteBarPercent}%` }}
                 />
               </div>
 
-              <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
+              <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-amber-700/45">
                 <Chessboard
                   options={{
                     position: currentFen,
@@ -840,21 +865,21 @@ export default function App() {
                     onPieceDrop: handlePieceDrop,
                     arrows: combinedArrows,
                     squareStyles: boardMarkers.squareStyles,
-                    lightSquareStyle: { backgroundColor: '#EFECE4' },
-                    darkSquareStyle: { backgroundColor: '#2D6A4F' },
+                    lightSquareStyle: { backgroundColor: '#EFE7D6' },
+                    darkSquareStyle: { backgroundColor: '#3B6E52' },
                   }}
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-emerald-900/60 px-3 py-2 rounded-xl">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1D1814] border border-amber-700/45 px-3 py-2 rounded-xl">
               <button
                 type="button"
                 onClick={() => setShowProposals((v) => !v)}
                 className={`px-2.5 py-1 rounded-lg border transition ${
                   showProposals
                     ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
-                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                    : 'bg-[#14110E] border-amber-700/45 text-[#F4EFE6]/65'
                 }`}
               >
                 2 propositions
@@ -864,8 +889,8 @@ export default function App() {
                 onClick={() => setShowThreats((v) => !v)}
                 className={`px-2.5 py-1 rounded-lg border transition ${
                   showThreats
-                    ? 'bg-[#D64545]/25 border-[#D64545] text-[#FCA5A5]'
-                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                    ? 'bg-[#C94A38]/25 border-[#C94A38] text-[#FCA5A5]'
+                    : 'bg-[#14110E] border-amber-700/45 text-[#F4EFE6]/65'
                 }`}
               >
                 Menaces ({boardMarkers.summary.threatCount})
@@ -876,7 +901,7 @@ export default function App() {
                 className={`px-2.5 py-1 rounded-lg border transition ${
                   showPieceColors
                     ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                    : 'bg-[#14110E] border-amber-700/45 text-[#F4EFE6]/65'
                 }`}
               >
                 État pièces ({boardMarkers.summary.hangingCount} en prise)
@@ -884,20 +909,20 @@ export default function App() {
             </div>
 
             {isExploring && (
-              <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-[#D64545]/60 px-3 py-2 rounded-xl">
-                <span className="text-[#F5F3EE]/80">
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1D1814] border border-[#C94A38]/60 px-3 py-2 rounded-xl">
+                <span className="text-[#F4EFE6]/80">
                   Variante : <strong>{sandboxHistory.join(' ')}</strong>
                 </span>
                 <button
                   onClick={() => goToPly(safePly)}
-                  className="px-2.5 py-1 rounded-lg bg-[#D64545] hover:bg-[#b83737] text-white transition"
+                  className="px-2.5 py-1 rounded-lg bg-[#C94A38] hover:bg-[#a93b2c] text-white transition"
                 >
                   Revenir à la partie
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1D1814] border border-amber-700/45 px-4 py-2 rounded-xl">
               <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
               <span>Win% : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
               <span>Prof. : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
@@ -906,17 +931,17 @@ export default function App() {
             <div className="flex items-center gap-3">
               <button
                 onClick={() => goToPly(0)}
-                className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
+                className="px-3 py-1.5 rounded-lg bg-[#1D1814] border border-amber-700/45 hover:border-[#C94A38] transition"
               >
                 Début
               </button>
               <button
                 onClick={() => goToPly(safePly - 1)}
-                className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
+                className="px-3 py-1.5 rounded-lg bg-[#1D1814] border border-amber-700/45 hover:border-[#2D8A56] transition"
               >
                 Précédent
               </button>
-              <span className="text-sm text-[#F5F3EE]/80 font-mono">
+              <span className="text-sm text-[#F4EFE6]/80 font-mono">
                 {safePly} / {moves.length}
               </span>
               <button
@@ -928,21 +953,21 @@ export default function App() {
             </div>
           </section>
 
-          <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
+          <aside className="bg-[#1D1814] border border-amber-700/45 rounded-xl p-4 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h2 className="font-semibold text-sm">Analyse de partie</h2>
               <div className="flex items-center gap-1.5">
                 <button
                   onClick={exportAnnotatedPgn}
                   disabled={moves.length === 0}
-                  className="px-2.5 py-1 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] disabled:opacity-40 transition"
+                  className="px-2.5 py-1 rounded-lg text-xs bg-[#14110E] border border-amber-700/45 hover:border-[#2D8A56] disabled:opacity-40 transition"
                 >
                   Exporter PGN
                 </button>
                 {analyzing ? (
                   <button
                     onClick={() => { cancelRef.current = true }}
-                    className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
+                    className="px-3 py-1 rounded-lg text-xs bg-[#C94A38] hover:bg-[#a93b2c] transition"
                   >
                     Arrêter ({progress.current}/{progress.total})
                   </button>
@@ -960,27 +985,27 @@ export default function App() {
 
             {(whiteAcc !== null || blackAcc !== null) && (
               <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
-                <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
-                  <div className="text-[#F5F3EE]/60">Blancs</div>
-                  <div className="text-base font-bold text-[#F5F3EE]">{whiteAcc ?? '—'}%</div>
+                <div className="bg-[#14110E] border border-amber-700/45 rounded-lg p-2">
+                  <div className="text-[#F4EFE6]/60">Blancs</div>
+                  <div className="text-base font-bold text-[#F4EFE6]">{whiteAcc ?? '—'}%</div>
                 </div>
-                <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
-                  <div className="text-[#F5F3EE]/60">Noirs</div>
-                  <div className="text-base font-bold text-[#F5F3EE]">{blackAcc ?? '—'}%</div>
+                <div className="bg-[#14110E] border border-amber-700/45 rounded-lg p-2">
+                  <div className="text-[#F4EFE6]/60">Noirs</div>
+                  <div className="text-base font-bold text-[#F4EFE6]">{blackAcc ?? '—'}%</div>
                 </div>
               </div>
             )}
 
             {graphPoints && (
-              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+              <div className="bg-[#14110E] border border-amber-700/45 rounded-lg p-2">
                 <svg viewBox="0 0 300 100" className="w-full h-24 overflow-visible">
-                  <line x1="0" y1="50" x2="300" y2="50" stroke="#2D8A56" strokeOpacity="0.4" strokeDasharray="3 3" />
-                  <polyline fill="none" stroke="#F5F3EE" strokeWidth="2" points={graphPoints} />
+                  <line x1="0" y1="50" x2="300" y2="50" stroke="#D9822B" strokeOpacity="0.4" strokeDasharray="3 3" />
+                  <polyline fill="none" stroke="#F4EFE6" strokeWidth="2" points={graphPoints} />
                 </svg>
               </div>
             )}
 
-            <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2.5">
+            <div className="bg-[#14110E] border border-amber-700/45 rounded-lg p-3 flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2.5">
                   <CoachAvatar coachId={activeCoach.id} mood={coachBubble.mood} />
@@ -1002,7 +1027,7 @@ export default function App() {
                       className={`px-2 py-0.5 rounded text-[10px] border transition ${
                         coachId === c.id
                           ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
-                          : 'bg-[#1A201D] border-emerald-900/60 text-[#F5F3EE]/70'
+                          : 'bg-[#1D1814] border-amber-700/45 text-[#F4EFE6]/70'
                       }`}
                     >
                       {c.badge}
@@ -1011,9 +1036,9 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#1A201D] border border-emerald-900/50 p-2.5 flex flex-col gap-1">
-                <div className="text-xs font-semibold text-[#F5F3EE]">{coachBubble.headline}</div>
-                <p className="text-xs text-[#F5F3EE]/80 leading-relaxed">{coachBubble.explanation}</p>
+              <div className="rounded-xl bg-[#1D1814] border border-amber-700/40 p-2.5 flex flex-col gap-1">
+                <div className="text-xs font-semibold text-[#F4EFE6]">{coachBubble.headline}</div>
+                <p className="text-xs text-[#F4EFE6]/80 leading-relaxed">{coachBubble.explanation}</p>
                 {coachBubble.bestMoveSan && (
                   <div className="text-[11px] font-mono text-[#6EE7B7] pt-1">
                     Meilleur coup : <strong>{coachBubble.bestMoveSan}</strong>
@@ -1022,8 +1047,8 @@ export default function App() {
               </div>
 
               {topTwoProposals.length > 0 && (
-                <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-900/40">
-                  <span className="text-[10px] uppercase tracking-wider text-[#F5F3EE]/50">
+                <div className="flex flex-col gap-1.5 pt-1 border-t border-amber-700/35">
+                  <span className="text-[10px] uppercase tracking-wider text-[#F4EFE6]/50">
                     Propositions pour la suite
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -1063,11 +1088,11 @@ export default function App() {
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition ${
                       active
                         ? 'bg-[#2D8A56]/30 border-[#2D8A56] text-white'
-                        : 'bg-[#121614]/60 border-transparent hover:border-emerald-900 text-[#F5F3EE]/85'
+                        : 'bg-[#14110E]/60 border-transparent hover:border-amber-700/45 text-[#F4EFE6]/85'
                     }`}
                   >
                     <span>
-                      <span className="text-[#F5F3EE]/40 mr-1">
+                      <span className="text-[#F4EFE6]/40 mr-1">
                         {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : ''}
                       </span>
                       {m.san}
