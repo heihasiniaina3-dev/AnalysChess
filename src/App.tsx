@@ -10,6 +10,7 @@ import {
   type AnalyzedMove,
 } from './engine/gameAnalyzer'
 import { buildCoachComment, COACHES, type CoachId } from './engine/coachCommentary'
+import { computeBoardMarkers } from './engine/boardMarkers'
 
 const SAMPLE_PGN = `[Event "Partie test"]
 [White "Joueur A"]
@@ -44,6 +45,8 @@ export default function App() {
   const [sandboxFen, setSandboxFen] = useState<string | null>(null)
   const [sandboxHistory, setSandboxHistory] = useState<string[]>([])
   const [coachId, setCoachId] = useState<CoachId>('soavina')
+  const [showThreats, setShowThreats] = useState(true)
+  const [showPieceColors, setShowPieceColors] = useState(true)
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
@@ -225,6 +228,20 @@ export default function App() {
   const activeBestMove = bestMove
   const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
 
+  const boardMarkers = useMemo(
+    () =>
+      computeBoardMarkers(currentFen, {
+        showThreats,
+        showPieceColors,
+      }),
+    [currentFen, showThreats, showPieceColors]
+  )
+
+  const combinedArrows = useMemo(
+    () => [...arrows, ...boardMarkers.threatArrows],
+    [arrows, boardMarkers.threatArrows]
+  )
+
   const activeCoach = COACHES.find((c) => c.id === coachId) ?? COACHES[0]
   const coachComment = buildCoachComment(
     coachId,
@@ -323,12 +340,38 @@ export default function App() {
                   position: currentFen,
                   allowDragging: !analyzing,
                   onPieceDrop: handlePieceDrop,
-                  arrows,
+                  arrows: combinedArrows,
+                  squareStyles: boardMarkers.squareStyles,
                   lightSquareStyle: { backgroundColor: '#EFECE4' },
                   darkSquareStyle: { backgroundColor: '#2D6A4F' },
                 }}
               />
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-emerald-900/60 px-3 py-2 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setShowThreats((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg border transition ${
+                showThreats
+                  ? 'bg-[#D64545]/25 border-[#D64545] text-[#FCA5A5]'
+                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+              }`}
+            >
+              Menaces ({boardMarkers.summary.threatCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPieceColors((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg border transition ${
+                showPieceColors
+                  ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
+                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+              }`}
+            >
+              État pièces ({boardMarkers.summary.hangingCount} en prise)
+            </button>
           </div>
 
           {isExploring && (
