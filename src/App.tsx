@@ -40,6 +40,8 @@ function parseUciArrow(uci: string | null | undefined) {
 export default function App() {
   const [pgn, setPgn] = useState(SAMPLE_PGN)
   const [ply, setPly] = useState(0)
+  const [sandboxFen, setSandboxFen] = useState<string | null>(null)
+  const [sandboxHistory, setSandboxHistory] = useState<string[]>([])
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
@@ -68,7 +70,38 @@ export default function App() {
   }, [pgn])
 
   const safePly = Math.min(ply, Math.max(0, positions.length - 1))
-  const currentFen = positions[safePly] ?? new Chess().fen()
+  const baseFen = positions[safePly] ?? new Chess().fen()
+  const currentFen = sandboxFen ?? baseFen
+  const isExploring = sandboxFen !== null
+
+  const goToPly = (nextPly: number) => {
+    setSandboxFen(null)
+    setSandboxHistory([])
+    setPly(Math.max(0, Math.min(moves.length, nextPly)))
+  }
+
+  const handlePieceDrop = ({
+    sourceSquare,
+    targetSquare,
+  }: {
+    sourceSquare: string
+    targetSquare: string | null
+  }) => {
+    if (!targetSquare || analyzing) return false
+
+    const game = new Chess(currentFen)
+    const move = game.move({
+      from: sourceSquare,
+      to: targetSquare,
+      promotion: 'q',
+    })
+
+    if (!move) return false
+
+    setSandboxFen(game.fen())
+    setSandboxHistory((prev) => [...prev, move.san])
+    return true
+  }
 
   useEffect(() => {
     const engine = new StockfishEngine('/stockfish/stockfish-19-lite-single.js')
@@ -152,11 +185,14 @@ export default function App() {
         setPly(0)
         setEngineEval(null)
         setAnalysis([])
+        setSandboxFen(null)
+        setSandboxHistory([])
       }
     }
     reader.readAsText(file)
   }
-    const exportAnnotatedPgn = () => {
+
+  const exportAnnotatedPgn = () => {
     if (moves.length === 0) return
     const content = buildAnnotatedPgn(
       pgn,
@@ -173,7 +209,6 @@ export default function App() {
     link.click()
     URL.revokeObjectURL(url)
   }
-
 
   const whiteAcc = computeAccuracy(analysis, 'w')
   const blackAcc = computeAccuracy(analysis, 'b')
@@ -274,7 +309,8 @@ export default function App() {
               <Chessboard
                 options={{
                   position: currentFen,
-                  allowDragging: false,
+                  allowDragging: !analyzing,
+                  onPieceDrop: handlePieceDrop,
                   arrows,
                   lightSquareStyle: { backgroundColor: '#EFECE4' },
                   darkSquareStyle: { backgroundColor: '#2D6A4F' },
@@ -282,6 +318,20 @@ export default function App() {
               />
             </div>
           </div>
+
+          {isExploring && (
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-[#D64545]/60 px-3 py-2 rounded-xl">
+              <span className="text-[#F5F3EE]/80">
+                Variante : <strong>{sandboxHistory.join(' ')}</strong>
+              </span>
+              <button
+                onClick={() => goToPly(safePly)}
+                className="px-2.5 py-1 rounded-lg bg-[#D64545] hover:bg-[#b83737] text-white transition"
+              >
+                Revenir à la partie
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
             <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
@@ -292,13 +342,13 @@ export default function App() {
 
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setPly(0)}
+              onClick={() => goToPly(0)}
               className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
             >
               Début
             </button>
             <button
-              onClick={() => setPly((p) => Math.max(0, p - 1))}
+              onClick={() => goToPly(safePly - 1)}
               className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
             >
               Précédent
@@ -307,7 +357,7 @@ export default function App() {
               {safePly} / {moves.length}
             </span>
             <button
-              onClick={() => setPly((p) => Math.min(moves.length, p + 1))}
+              onClick={() => goToPly(safePly + 1)}
               className="px-3 py-1.5 rounded-lg bg-[#2D8A56] hover:bg-[#237045] font-medium transition"
             >
               Suivant
@@ -316,7 +366,7 @@ export default function App() {
         </section>
 
         <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
-                   <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="font-semibold text-sm">Analyse de partie</h2>
             <div className="flex items-center gap-1.5">
               <button
@@ -344,7 +394,6 @@ export default function App() {
               )}
             </div>
           </div>
-
 
           {(whiteAcc !== null || blackAcc !== null) && (
             <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
@@ -378,11 +427,11 @@ export default function App() {
               const p = idx + 1
               const info = analysis[idx]
               const meta = info ? GRADE_META[info.grade] : null
-              const active = safePly === p
+              const active = safePly === p && !isExploring
               return (
                 <button
                   key={p}
-                  onClick={() => setPly(p)}
+                  onClick={() => goToPly(p)}
                   className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition ${
                     active
                       ? 'bg-[#2D8A56]/30 border-[#2D8A56] text-white'
