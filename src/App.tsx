@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Chess } from 'chess.js'
+import { Chess, type Move, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import { StockfishEngine, type EngineEval } from './engine/stockfishEngine'
 import {
@@ -26,10 +26,22 @@ const SAMPLE_PGN = `[Event "Partie test"]
 
 const DEPTHS = [12, 14, 16, 18] as const
 
+const PIECE_VAL: Record<string, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 20000,
+}
+
+const CENTER_SQUARES = new Set<Square>(['d4', 'e4', 'd5', 'e5', 'c4', 'f4', 'c5', 'f5'])
+
 interface MoveSuggestion {
   uci: string
   san: string
   scoreLabel: string
+  isEnginePv: boolean
 }
 
 function formatScore(ev: EngineEval | null): string {
@@ -55,10 +67,62 @@ function uciToSan(fen: string, uci: string): string {
   }
 }
 
+function isMoveHanging(fenBefore: string, move: Move): boolean {
+  const after = new Chess(fenBefore)
+  try {
+    after.move(move)
+  } catch {
+    return true
+  }
+
+  const enemyTurn = move.color === 'w' ? 'b' : 'w'
+  const parts = after.fen().split(' ')
+  if (parts.length < 4) return false
+  parts[1] = enemyTurn
+  parts[3] = '-'
+
+  try {
+    const enemyGame = new Chess(parts.join(' '))
+    const replies = enemyGame.moves({ verbose: true })
+    const recapture = replies.find((m) => m.to === move.to)
+    if (!recapture) return false
+
+    const moverVal = PIECE_VAL[move.piece] ?? 100
+    const capVal = move.captured ? (PIECE_VAL[move.captured] ?? 100) : 0
+    return moverVal > capVal + 60
+  } catch {
+    return false
+  }
+}
+
+function scoreHeuristicMove(fenBefore: string, move: Move): number {
+  let score = 0
+  const moverVal = PIECE_VAL[move.piece] ?? 100
+
+  if (move.captured) {
+    const capVal = PIECE_VAL[move.captured] ?? 100
+    score += capVal * 3 - moverVal
+  }
+  if (move.san.includes('#')) return 100000
+  if (move.san.includes('+')) score += 120
+  if (move.san === 'O-O' || move.san === 'O-O-O') score += 180
+  if (CENTER_SQUARES.has(move.to)) score += 70
+  if ((move.piece === 'n' || move.piece === 'b') && (move.from[1] === '1' || move.from[1] === '8')) {
+    score += 90
+  }
+
+  if (isMoveHanging(fenBefore, move)) {
+    score -= moverVal * 4
+  }
+
+  return score
+}
+
 function buildTopTwoSuggestions(
   fen: string,
   bestMoveUci: string | null,
-  engineEval: EngineEval | null
+  engineEval: EngineEval | null,
+  extraPvUcis: string[] = []
 ): MoveSuggestion[] {
   const result: MoveSuggestion[] = []
   const baseLabel = formatScore(engineEval)
@@ -68,24 +132,50 @@ function buildTopTwoSuggestions(
       uci: bestMoveUci,
       san: uciToSan(fen, bestMoveUci),
       scoreLabel: baseLabel,
+      isEnginePv: true,
     })
   }
 
-  try {
-    const g = new Chess(fen)
-    const legal = g.moves({ verbose: true })
-    for (const m of legal) {
-      const uci = `${m.from}${m.to}${m.promotion ?? ''}`
-      if (uci === bestMoveUci) continue
-      result.push({
-        uci,
-        san: m.san,
-        scoreLabel: 'Alt.',
-      })
-      if (result.length >= 2) break
+  const legalMoves: Move[] = (() => {
+    try {
+      return new Chess(fen).moves({ verbose: true })
+    } catch {
+      return []
     }
-  } catch {
-    // FEN invalide
+  })()
+
+  const legalUciSet = new Set(legalMoves.map((m) => `${m.from}${m.to}${m.promotion ?? ''}`))
+
+  for (const pv of extraPvUcis) {
+    if (pv !== bestMoveUci && legalUciSet.has(pv)) {
+      result.push({
+        uci: pv,
+        san: uciToSan(fen, pv),
+        scoreLabel: 'PV2',
+        isEnginePv: true,
+      })
+      return result.slice(0, 2)
+    }
+  }
+
+  const ranked = legalMoves
+    .map((m) => ({
+      move: m,
+      uci: `${m.from}${m.to}${m.promotion ?? ''}`,
+      score: scoreHeuristicMove(fen, m),
+      hanging: isMoveHanging(fen, m),
+    }))
+    .filter((item) => item.uci !== bestMoveUci && !item.hanging)
+    .sort((a, b) => b.score - a.score)
+
+  const bestSafe = ranked[0]
+  if (bestSafe && bestSafe.score >= 0) {
+    result.push({
+      uci: bestSafe.uci,
+      san: bestSafe.move.san,
+      scoreLabel: 'Solide',
+      isEnginePv: false,
+    })
   }
 
   return result.slice(0, 2)
@@ -103,6 +193,7 @@ export default function App() {
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
+  const [pvCandidates, setPvCandidates] = useState<string[]>([])
 
   const [analysis, setAnalysis] = useState<AnalyzedMove[]>([])
   const [analyzing, setAnalyzing] = useState(false)
@@ -179,14 +270,27 @@ export default function App() {
   useEffect(() => {
     if (analyzing) return
     setBestMove(null)
+    setPvCandidates([])
+
     engineRef.current?.evaluate(currentFen, depth, (ev) => {
       if (ev.fen !== currentFen) return
-      if (ev.bestMove) {
-        setBestMove(ev.bestMove)
+      if (ev.bestMove !== undefined) {
+        setBestMove(ev.bestMove ?? null)
         return
       }
       setEngineEval(ev)
     })
+
+    engineRef.current
+      ?.evaluateTopMoves(currentFen, Math.min(depth, 14), 2)
+      .then((list) => {
+        if (list.length >= 2) {
+          setPvCandidates(list.map((x) => x.uci).filter(Boolean))
+        } else {
+          setPvCandidates([])
+        }
+      })
+      .catch(() => setPvCandidates([]))
   }, [currentFen, depth, analyzing])
 
   const runFullAnalysis = async () => {
@@ -214,7 +318,7 @@ export default function App() {
           ? prevEval.winPercent - nextEval.winPercent
           : nextEval.winPercent - prevEval.winPercent
       )
-      const grade = classifyMove(winLoss, prevEval.bestMove === uci)
+      const grade = classifyMove(winLoss, (prevEval.bestMove ?? null) === uci)
 
       results.push({
         ply: i + 1,
@@ -226,7 +330,7 @@ export default function App() {
         winAfter: nextEval.winPercent,
         winLoss,
         grade,
-        bestMoveUci: prevEval.bestMove,
+        bestMoveUci: prevEval.bestMove ?? null,
         cpAfter: nextEval.cp,
         mateAfter: nextEval.mate,
       })
@@ -285,8 +389,8 @@ export default function App() {
       : 50
 
   const topTwoProposals = useMemo(
-    () => buildTopTwoSuggestions(currentFen, bestMove, engineEval),
-    [currentFen, bestMove, engineEval]
+    () => buildTopTwoSuggestions(currentFen, bestMove ?? null, engineEval, pvCandidates),
+    [currentFen, bestMove, engineEval, pvCandidates]
   )
 
   const proposalArrows = useMemo(() => {
@@ -549,7 +653,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Personnage coach façon Chess.com */}
           <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2.5">
@@ -580,11 +683,10 @@ export default function App() {
             <div className="text-xs font-semibold text-[#F5F3EE]">{coachComment.headline}</div>
             <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">{coachComment.detail}</p>
 
-            {/* 2 propositions cliquables */}
             {topTwoProposals.length > 0 && (
               <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-900/40">
                 <span className="text-[10px] uppercase tracking-wider text-[#F5F3EE]/50">
-                  2 propositions pour la suite
+                  Propositions pour la suite
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {topTwoProposals.map((prop, idx) => (
