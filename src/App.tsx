@@ -10,13 +10,19 @@ import {
   type AnalyzedMove,
 } from './engine/gameAnalyzer'
 import {
-  buildCoachComment,
+  buildCoachBubble,
   COACHES,
   formatUciHint,
   type CoachId,
 } from './engine/coachCommentary'
 import { computeBoardMarkers } from './engine/boardMarkers'
 import { CoachAvatar } from './components/CoachAvatar'
+import {
+  fetchLatestChessComPgn,
+  fetchLatestLichessPgn,
+} from './engine/accountImporter'
+
+type AppView = 'home' | 'analyze' | 'connect' | 'donate'
 
 const SAMPLE_PGN = `[Event "Partie test"]
 [White "Joueur A"]
@@ -182,6 +188,20 @@ function buildTopTwoSuggestions(
 }
 
 export default function App() {
+  const [view, setView] = useState<AppView>('home')
+
+  // Comptes Lichess / Chess.com
+  const [lichessUser, setLichessUser] = useState(() => localStorage.getItem('analizygasy_lichess') ?? '')
+  const [chessComUser, setChessComUser] = useState(() => localStorage.getItem('analizygasy_chesscom') ?? '')
+  const [accountStatus, setAccountStatus] = useState<string | null>(null)
+  const [accountError, setAccountError] = useState<string | null>(null)
+  const [importingAccount, setImportingAccount] = useState(false)
+
+  // Donation
+  const [donationAmount, setDonationAmount] = useState<number>(5)
+  const [copiedInfo, setCopiedInfo] = useState(false)
+
+  // Analyseur
   const [pgn, setPgn] = useState(SAMPLE_PGN)
   const [ply, setPly] = useState(0)
   const [sandboxFen, setSandboxFen] = useState<string | null>(null)
@@ -268,7 +288,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (analyzing) return
+    if (view !== 'analyze' || analyzing) return
     setBestMove(null)
     setPvCandidates([])
 
@@ -291,7 +311,7 @@ export default function App() {
         }
       })
       .catch(() => setPvCandidates([]))
-  }, [currentFen, depth, analyzing])
+  }, [currentFen, depth, analyzing, view])
 
   const runFullAnalysis = async () => {
     if (!engineRef.current || moves.length === 0) return
@@ -360,6 +380,39 @@ export default function App() {
     reader.readAsText(file)
   }
 
+  const saveAccounts = () => {
+    localStorage.setItem('analizygasy_lichess', lichessUser.trim())
+    localStorage.setItem('analizygasy_chesscom', chessComUser.trim())
+    setAccountError(null)
+    setAccountStatus('Comptes enregistrés localement.')
+  }
+
+  const handleImportFromAccount = async (platform: 'lichess' | 'chesscom') => {
+    setAccountError(null)
+    setAccountStatus(null)
+    setImportingAccount(true)
+    try {
+      const importedPgn =
+        platform === 'lichess'
+          ? await fetchLatestLichessPgn(lichessUser)
+          : await fetchLatestChessComPgn(chessComUser)
+      saveAccounts()
+      cancelRef.current = true
+      setAnalyzing(false)
+      setPgn(importedPgn)
+      setPly(0)
+      setAnalysis([])
+      setEngineEval(null)
+      setSandboxFen(null)
+      setSandboxHistory([])
+      setView('analyze')
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Erreur d’import.')
+    } finally {
+      setImportingAccount(false)
+    }
+  }
+
   const whiteAcc = computeAccuracy(analysis, 'w')
   const blackAcc = computeAccuracy(analysis, 'b')
 
@@ -382,6 +435,13 @@ export default function App() {
   }
 
   const currentAnalyzed = safePly > 0 ? analysis[safePly - 1] : null
+  const currentMoveObj = safePly > 0 ? moves[safePly - 1] : null
+  const playedSan = currentMoveObj?.san ?? null
+  const playedUci = currentMoveObj
+    ? `${currentMoveObj.from}${currentMoveObj.to}${currentMoveObj.promotion ?? ''}`
+    : null
+  const fenBeforeMove = safePly > 0 ? positions[safePly - 1] : currentFen
+
   const whiteBarPercent = currentAnalyzed
     ? currentAnalyzed.winAfter
     : engineEval
@@ -414,13 +474,17 @@ export default function App() {
   )
 
   const activeCoach = COACHES.find((c) => c.id === coachId) ?? COACHES[0]
-  const coachComment = buildCoachComment(
+  const coachBubble = buildCoachBubble({
     coachId,
-    currentAnalyzed,
+    move: currentAnalyzed,
+    currentFen,
+    fenBeforeMove,
+    playedSan,
+    playedUci,
+    engineBestUci: bestMove,
     isExploring,
     sandboxHistory,
-    topTwoProposals.map((p) => p.uci)
-  )
+  })
 
   const graphPoints = useMemo(() => {
     if (analysis.length === 0) return ''
@@ -434,7 +498,11 @@ export default function App() {
   return (
     <main className="min-h-screen bg-[#121614] text-[#F5F3EE] p-6 flex flex-col items-center gap-6">
       <header className="w-full max-w-[1000px] flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-emerald-900/60 pb-4">
-        <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => setView('home')}
+          className="flex items-center gap-3 text-left group"
+        >
           <div className="flex h-9 w-9 overflow-hidden rounded-lg border border-[#F5F3EE]/20 shadow">
             <div className="w-1/3 bg-[#F5F3EE]" />
             <div className="w-2/3 flex flex-col">
@@ -443,308 +511,579 @@ export default function App() {
             </div>
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">
+            <h1 className="text-2xl font-bold tracking-tight group-hover:text-[#A7F3D0] transition">
               Analizy<span className="text-[#2D8A56]">Gasy</span>
             </h1>
             <p className="text-xs text-[#F5F3EE]/60">
               Analyse d’échecs locale • Stockfish WASM • 0 € serveur
             </p>
           </div>
-        </div>
+        </button>
 
-        <div className="flex items-center gap-2 flex-wrap justify-center">
-          <span className="text-xs text-[#F5F3EE]/70">Profondeur :</span>
-          {DEPTHS.map((d) => (
-            <button
-              key={d}
-              onClick={() => setDepth(d)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-mono border transition ${
-                depth === d
-                  ? 'bg-[#D64545] border-[#D64545] text-white'
-                  : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      </header>
-
-      <div className="w-full max-w-[1000px] grid grid-cols-1 lg:grid-cols-[1fr_350px] gap-6 items-start">
-        <section className="flex flex-col items-center gap-4">
-          <label
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              const file = e.dataTransfer.files?.[0]
-              if (file) loadFile(file)
-            }}
-            className="w-full max-w-[500px] border-2 border-dashed border-[#2D8A56]/50 bg-[#1A201D] rounded-xl p-3 text-center cursor-pointer hover:border-[#D64545] transition text-sm"
+        <nav className="flex items-center gap-2 flex-wrap justify-center">
+          <button
+            type="button"
+            onClick={() => setView('home')}
+            className={`px-3 py-1.5 rounded-lg text-xs border transition ${
+              view === 'home'
+                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
+                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+            }`}
           >
-            Glisse un fichier <strong className="text-[#F5F3EE]">.pgn</strong> ici ou clique pour choisir
-            <input
-              type="file"
-              accept=".pgn,text/plain"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) loadFile(file)
-              }}
-            />
-          </label>
+            Accueil
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('analyze')}
+            className={`px-3 py-1.5 rounded-lg text-xs border transition ${
+              view === 'analyze'
+                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
+                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+            }`}
+          >
+            Analyser
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('connect')}
+            className={`px-3 py-1.5 rounded-lg text-xs border transition ${
+              view === 'connect'
+                ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
+                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+            }`}
+          >
+            Relier le compte
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('donate')}
+            className={`px-3 py-1.5 rounded-lg text-xs border transition ${
+              view === 'donate'
+                ? 'bg-[#D64545] border-[#D64545] text-white'
+                : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#D64545]'
+            }`}
+          >
+            Donation
+          </button>
 
-          <div className="flex items-stretch gap-3 w-full max-w-[500px]">
-            <div className="w-7 rounded-lg overflow-hidden border border-[#2D8A56]/40 flex flex-col bg-[#1A201D]">
-              <div
-                className="bg-[#121614] transition-all duration-300"
-                style={{ height: `${100 - whiteBarPercent}%` }}
-              />
-              <div
-                className="bg-[#F5F3EE] transition-all duration-300"
-                style={{ height: `${whiteBarPercent}%` }}
-              />
-            </div>
-
-            <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
-              <Chessboard
-                options={{
-                  position: currentFen,
-                  allowDragging: !analyzing,
-                  onPieceDrop: handlePieceDrop,
-                  arrows: combinedArrows,
-                  squareStyles: boardMarkers.squareStyles,
-                  lightSquareStyle: { backgroundColor: '#EFECE4' },
-                  darkSquareStyle: { backgroundColor: '#2D6A4F' },
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-emerald-900/60 px-3 py-2 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setShowProposals((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg border transition ${
-                showProposals
-                  ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
-                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
-              }`}
-            >
-              2 propositions
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowThreats((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg border transition ${
-                showThreats
-                  ? 'bg-[#D64545]/25 border-[#D64545] text-[#FCA5A5]'
-                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
-              }`}
-            >
-              Menaces ({boardMarkers.summary.threatCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPieceColors((v) => !v)}
-              className={`px-2.5 py-1 rounded-lg border transition ${
-                showPieceColors
-                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                  : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
-              }`}
-            >
-              État pièces ({boardMarkers.summary.hangingCount} en prise)
-            </button>
-          </div>
-
-          {isExploring && (
-            <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-[#D64545]/60 px-3 py-2 rounded-xl">
-              <span className="text-[#F5F3EE]/80">
-                Variante : <strong>{sandboxHistory.join(' ')}</strong>
-              </span>
-              <button
-                onClick={() => goToPly(safePly)}
-                className="px-2.5 py-1 rounded-lg bg-[#D64545] hover:bg-[#b83737] text-white transition"
-              >
-                Revenir à la partie
-              </button>
+          {view === 'analyze' && (
+            <div className="flex items-center gap-1 ml-2 pl-2 border-l border-emerald-900/60">
+              {DEPTHS.map((d) => (
+                <button
+                  key={d}
+                  onClick={() => setDepth(d)}
+                  className={`px-2 py-1 rounded-lg text-xs font-mono border transition ${
+                    depth === d
+                      ? 'bg-[#D64545] border-[#D64545] text-white'
+                      : 'bg-[#1A201D] border-emerald-900 text-[#F5F3EE]/80 hover:border-[#2D8A56]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
             </div>
           )}
+        </nav>
+      </header>
 
-          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
-            <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
-            <span>Win% : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
-            <span>Prof. : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
+      {view === 'home' && (
+        <section className="w-full max-w-[1000px] flex flex-col gap-6 py-4">
+          <div className="bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-2">
+            <span className="text-xs font-mono uppercase tracking-wider text-[#6EE7B7]">
+              Bienvenue sur AnalizyGasy
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-bold">
+              Comprends tes parties d’échecs avec un coach local
+            </h2>
+            <p className="text-sm text-[#F5F3EE]/75 max-w-2xl">
+              Choisis une action : lance l’analyse PGN complète, relie ton compte Lichess ou Chess.com pour importer tes parties, ou soutiens le projet.
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             <button
-              onClick={() => goToPly(0)}
-              className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
+              type="button"
+              onClick={() => setView('analyze')}
+              className="bg-[#1A201D] border border-[#2D8A56]/60 hover:border-[#6EE7B7] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
-              Début
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#2D8A56]/25 text-[#6EE7B7] w-fit">
+                  01 • ANALYSER
+                </span>
+                <h3 className="text-xl font-bold">Analyser une partie</h3>
+                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                  Importe un fichier PGN, inspecte les gaffes, erreurs et meilleurs coups avec Stockfish 19 WASM, les flèches de propositions et la bulle du coach.
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-[#6EE7B7]">Ouvrir l’analyseur →</span>
             </button>
+
             <button
-              onClick={() => goToPly(safePly - 1)}
-              className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
+              type="button"
+              onClick={() => setView('connect')}
+              className="bg-[#1A201D] border border-sky-500/50 hover:border-sky-300 rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
-              Précédent
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-200 w-fit">
+                  02 • RELIER LE COMPTE
+                </span>
+                <h3 className="text-xl font-bold">Lichess &amp; Chess.com</h3>
+                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                  Associe tes pseudos Lichess et Chess.com pour récupérer automatiquement ta dernière partie et l’envoyer dans l’analyseur.
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-sky-300">Configurer mes comptes →</span>
             </button>
-            <span className="text-sm text-[#F5F3EE]/80 font-mono">
-              {safePly} / {moves.length}
-            </span>
+
             <button
-              onClick={() => goToPly(safePly + 1)}
-              className="px-3 py-1.5 rounded-lg bg-[#2D8A56] hover:bg-[#237045] font-medium transition"
+              type="button"
+              onClick={() => setView('donate')}
+              className="bg-[#1A201D] border border-[#D64545]/60 hover:border-[#FCA5A5] rounded-2xl p-6 text-left flex flex-col justify-between gap-4 transition"
             >
-              Suivant
+              <div className="flex flex-col gap-2">
+                <span className="text-xs font-mono px-2.5 py-0.5 rounded bg-[#D64545]/25 text-[#FCA5A5] w-fit">
+                  03 • DONATION
+                </span>
+                <h3 className="text-xl font-bold">Soutenir AnalizyGasy</h3>
+                <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">
+                  Aide à financer l’hébergement statique, les mises à jour du moteur et les futurs outils pédagogiques.
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-[#FCA5A5]">Faire un don →</span>
             </button>
           </div>
         </section>
+      )}
 
-        <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
+      {view === 'connect' && (
+        <section className="w-full max-w-[720px] bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h2 className="font-semibold text-sm">Analyse de partie</h2>
-            <div className="flex items-center gap-1.5">
+            <div>
+              <h2 className="text-xl font-bold">Relier le compte</h2>
+              <p className="text-xs text-[#F5F3EE]/70">
+                Entre ton pseudo Lichess et ton pseudo Chess.com pour importer ta dernière partie.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="px-3 py-1.5 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56]"
+            >
+              ← Retour accueil
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
+              <label htmlFor="lichess-input" className="text-sm font-semibold text-[#F5F3EE]">
+                Compte Lichess
+              </label>
+              <input
+                id="lichess-input"
+                type="text"
+                value={lichessUser}
+                onChange={(e) => setLichessUser(e.target.value)}
+                placeholder="ex: DrNykterstein"
+                className="px-3 py-2 rounded-lg bg-[#1A201D] border border-emerald-900 text-sm text-[#F5F3EE] focus:outline-none focus:border-[#2D8A56]"
+              />
               <button
-                onClick={exportAnnotatedPgn}
-                disabled={moves.length === 0}
-                className="px-2.5 py-1 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] disabled:opacity-40 transition"
+                type="button"
+                disabled={importingAccount}
+                onClick={() => handleImportFromAccount('lichess')}
+                className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
               >
-                Exporter PGN
+                {importingAccount ? 'Import...' : 'Importer dernière partie Lichess'}
               </button>
-              {analyzing ? (
-                <button
-                  onClick={() => { cancelRef.current = true }}
-                  className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
-                >
-                  Arrêter ({progress.current}/{progress.total})
-                </button>
-              ) : (
-                <button
-                  onClick={runFullAnalysis}
-                  disabled={moves.length === 0}
-                  className="px-3 py-1 rounded-lg text-xs bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
-                >
-                  Analyser tout
-                </button>
-              )}
+            </div>
+
+            <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
+              <label htmlFor="chesscom-input" className="text-sm font-semibold text-[#F5F3EE]">
+                Compte Chess.com
+              </label>
+              <input
+                id="chesscom-input"
+                type="text"
+                value={chessComUser}
+                onChange={(e) => setChessComUser(e.target.value)}
+                placeholder="ex: hikaru"
+                className="px-3 py-2 rounded-lg bg-[#1A201D] border border-emerald-900 text-sm text-[#F5F3EE] focus:outline-none focus:border-sky-400"
+              />
+              <button
+                type="button"
+                disabled={importingAccount}
+                onClick={() => handleImportFromAccount('chesscom')}
+                className="px-3 py-2 rounded-lg text-xs font-semibold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 transition"
+              >
+                {importingAccount ? 'Import...' : 'Importer dernière partie Chess.com'}
+              </button>
             </div>
           </div>
 
-          {(whiteAcc !== null || blackAcc !== null) && (
-            <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
-              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
-                <div className="text-[#F5F3EE]/60">Blancs</div>
-                <div className="text-base font-bold text-[#F5F3EE]">{whiteAcc ?? '—'}%</div>
+          <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-emerald-900/40">
+            <button
+              type="button"
+              onClick={saveAccounts}
+              className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] transition"
+            >
+              Enregistrer les pseudos
+            </button>
+            {accountStatus && <span className="text-xs text-[#6EE7B7]">{accountStatus}</span>}
+            {accountError && <span className="text-xs text-[#FCA5A5]">{accountError}</span>}
+          </div>
+        </section>
+      )}
+
+      {view === 'donate' && (
+        <section className="w-full max-w-[640px] bg-[#1A201D] border border-emerald-900/60 rounded-2xl p-6 flex flex-col gap-5">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <h2 className="text-xl font-bold">Donation</h2>
+              <p className="text-xs text-[#F5F3EE]/70">
+                Soutiens le développement d’AnalizyGasy et de ses coachs locaux.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setView('home')}
+              className="px-3 py-1.5 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56]"
+            >
+              ← Retour accueil
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2">
+            {[2, 5, 10, 25].map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                onClick={() => setDonationAmount(amount)}
+                className={`py-2.5 rounded-xl font-mono text-sm font-bold border transition ${
+                  donationAmount === amount
+                    ? 'bg-[#D64545] border-[#D64545] text-white'
+                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/85 hover:border-[#D64545]'
+                }`}
+              >
+                {amount} €
+              </button>
+            ))}
+          </div>
+
+          <div className="bg-[#121614] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-3">
+            <div className="text-xs text-[#F5F3EE]/70">
+              Montant sélectionné : <strong className="text-[#F5F3EE]">{donationAmount} €</strong>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText('https://github.com/sponsors/heihasiniaina3-dev')
+                  setCopiedInfo(true)
+                  setTimeout(() => setCopiedInfo(false), 2000)
+                }}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#2D8A56] hover:bg-[#237045] transition"
+              >
+                {copiedInfo ? 'Lien copié !' : 'Copier le lien de soutien'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('analyze')}
+                className="px-4 py-2 rounded-lg text-xs bg-[#1A201D] border border-emerald-900 hover:border-[#6EE7B7] transition"
+              >
+                Retourner analyser une partie
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {view === 'analyze' && (
+        <div className="w-full max-w-[1000px] grid grid-cols-1 lg:grid-cols-[1fr_350px] gap-6 items-start">
+          <section className="flex flex-col items-center gap-4">
+            <label
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault()
+                const file = e.dataTransfer.files?.[0]
+                if (file) loadFile(file)
+              }}
+              className="w-full max-w-[500px] border-2 border-dashed border-[#2D8A56]/50 bg-[#1A201D] rounded-xl p-3 text-center cursor-pointer hover:border-[#D64545] transition text-sm"
+            >
+              Glisse un fichier <strong className="text-[#F5F3EE]">.pgn</strong> ici ou clique pour choisir
+              <input
+                type="file"
+                accept=".pgn,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) loadFile(file)
+                }}
+              />
+            </label>
+
+            <div className="flex items-stretch gap-3 w-full max-w-[500px]">
+              <div className="w-7 rounded-lg overflow-hidden border border-[#2D8A56]/40 flex flex-col bg-[#1A201D]">
+                <div
+                  className="bg-[#121614] transition-all duration-300"
+                  style={{ height: `${100 - whiteBarPercent}%` }}
+                />
+                <div
+                  className="bg-[#F5F3EE] transition-all duration-300"
+                  style={{ height: `${whiteBarPercent}%` }}
+                />
               </div>
-              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
-                <div className="text-[#F5F3EE]/60">Noirs</div>
-                <div className="text-base font-bold text-[#F5F3EE]">{blackAcc ?? '—'}%</div>
+
+              <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
+                <Chessboard
+                  options={{
+                    position: currentFen,
+                    allowDragging: !analyzing,
+                    onPieceDrop: handlePieceDrop,
+                    arrows: combinedArrows,
+                    squareStyles: boardMarkers.squareStyles,
+                    lightSquareStyle: { backgroundColor: '#EFECE4' },
+                    darkSquareStyle: { backgroundColor: '#2D6A4F' },
+                  }}
+                />
               </div>
             </div>
-          )}
 
-          {graphPoints && (
-            <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
-              <svg viewBox="0 0 300 100" className="w-full h-24 overflow-visible">
-                <line x1="0" y1="50" x2="300" y2="50" stroke="#2D8A56" strokeOpacity="0.4" strokeDasharray="3 3" />
-                <polyline fill="none" stroke="#F5F3EE" strokeWidth="2" points={graphPoints} />
-              </svg>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-emerald-900/60 px-3 py-2 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setShowProposals((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border transition ${
+                  showProposals
+                    ? 'bg-[#2D8A56]/25 border-[#2D8A56] text-[#6EE7B7]'
+                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                }`}
+              >
+                2 propositions
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowThreats((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border transition ${
+                  showThreats
+                    ? 'bg-[#D64545]/25 border-[#D64545] text-[#FCA5A5]'
+                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                }`}
+              >
+                Menaces ({boardMarkers.summary.threatCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPieceColors((v) => !v)}
+                className={`px-2.5 py-1 rounded-lg border transition ${
+                  showPieceColors
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                    : 'bg-[#121614] border-emerald-900 text-[#F5F3EE]/65'
+                }`}
+              >
+                État pièces ({boardMarkers.summary.hangingCount} en prise)
+              </button>
             </div>
-          )}
 
-          <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2.5">
+            {isExploring && (
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs bg-[#1A201D] border border-[#D64545]/60 px-3 py-2 rounded-xl">
+                <span className="text-[#F5F3EE]/80">
+                  Variante : <strong>{sandboxHistory.join(' ')}</strong>
+                </span>
+                <button
+                  onClick={() => goToPly(safePly)}
+                  className="px-2.5 py-1 rounded-lg bg-[#D64545] hover:bg-[#b83737] text-white transition"
+                >
+                  Revenir à la partie
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
+              <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
+              <span>Win% : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
+              <span>Prof. : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => goToPly(0)}
+                className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
+              >
+                Début
+              </button>
+              <button
+                onClick={() => goToPly(safePly - 1)}
+                className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
+              >
+                Précédent
+              </button>
+              <span className="text-sm text-[#F5F3EE]/80 font-mono">
+                {safePly} / {moves.length}
+              </span>
+              <button
+                onClick={() => goToPly(safePly + 1)}
+                className="px-3 py-1.5 rounded-lg bg-[#2D8A56] hover:bg-[#237045] font-medium transition"
+              >
+                Suivant
+              </button>
+            </div>
+          </section>
+
+          <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2.5">
-                <CoachAvatar coachId={activeCoach.id} mood={coachComment.mood} />
-                <div>
-                  <div className="text-xs font-semibold">{activeCoach.name}</div>
-                  <div className="text-[10px] text-[#F5F3EE]/55">{activeCoach.role}</div>
+              <h2 className="font-semibold text-sm">Analyse de partie</h2>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={exportAnnotatedPgn}
+                  disabled={moves.length === 0}
+                  className="px-2.5 py-1 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] disabled:opacity-40 transition"
+                >
+                  Exporter PGN
+                </button>
+                {analyzing ? (
+                  <button
+                    onClick={() => { cancelRef.current = true }}
+                    className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
+                  >
+                    Arrêter ({progress.current}/{progress.total})
+                  </button>
+                ) : (
+                  <button
+                    onClick={runFullAnalysis}
+                    disabled={moves.length === 0}
+                    className="px-3 py-1 rounded-lg text-xs bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
+                  >
+                    Analyser tout
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {(whiteAcc !== null || blackAcc !== null) && (
+              <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
+                <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+                  <div className="text-[#F5F3EE]/60">Blancs</div>
+                  <div className="text-base font-bold text-[#F5F3EE]">{whiteAcc ?? '—'}%</div>
+                </div>
+                <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+                  <div className="text-[#F5F3EE]/60">Noirs</div>
+                  <div className="text-base font-bold text-[#F5F3EE]">{blackAcc ?? '—'}%</div>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
-                {COACHES.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setCoachId(c.id)}
-                    className={`px-2 py-0.5 rounded text-[10px] border transition ${
-                      coachId === c.id
-                        ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
-                        : 'bg-[#1A201D] border-emerald-900/60 text-[#F5F3EE]/70'
-                    }`}
-                  >
-                    {c.badge}
-                  </button>
-                ))}
+            )}
+
+            {graphPoints && (
+              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+                <svg viewBox="0 0 300 100" className="w-full h-24 overflow-visible">
+                  <line x1="0" y1="50" x2="300" y2="50" stroke="#2D8A56" strokeOpacity="0.4" strokeDasharray="3 3" />
+                  <polyline fill="none" stroke="#F5F3EE" strokeWidth="2" points={graphPoints} />
+                </svg>
               </div>
-            </div>
+            )}
 
-            <div className="text-xs font-semibold text-[#F5F3EE]">{coachComment.headline}</div>
-            <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">{coachComment.detail}</p>
-
-            {topTwoProposals.length > 0 && (
-              <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-900/40">
-                <span className="text-[10px] uppercase tracking-wider text-[#F5F3EE]/50">
-                  Propositions pour la suite
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {topTwoProposals.map((prop, idx) => (
-                    <button
-                      key={prop.uci}
-                      type="button"
-                      onClick={() => previewProposalOnBoard(prop.uci)}
-                      className={`px-2 py-1.5 rounded-lg border text-left font-mono text-[11px] transition flex items-center justify-between ${
-                        idx === 0
-                          ? 'bg-[#2D8A56]/20 border-[#2D8A56]/70 text-[#A7F3D0] hover:bg-[#2D8A56]/35'
-                          : 'bg-sky-500/15 border-sky-400/50 text-sky-200 hover:bg-sky-500/25'
-                      }`}
-                      title={`Tester ${formatUciHint(prop.uci)} en variante`}
+            <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <CoachAvatar coachId={activeCoach.id} mood={coachBubble.mood} />
+                  <div>
+                    <div className="text-xs font-semibold">{activeCoach.name}</div>
+                    <span
+                      className={`inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-mono border ${coachBubble.verdictColor}`}
                     >
-                      <span>
-                        #{idx + 1} <strong>{prop.san}</strong>
-                      </span>
-                      <span className="text-[10px] opacity-80">{prop.scoreLabel}</span>
+                      {coachBubble.verdictLabel}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  {COACHES.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCoachId(c.id)}
+                      className={`px-2 py-0.5 rounded text-[10px] border transition ${
+                        coachId === c.id
+                          ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
+                          : 'bg-[#1A201D] border-emerald-900/60 text-[#F5F3EE]/70'
+                      }`}
+                    >
+                      {c.badge}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
-          </div>
 
-          <div className="max-h-[340px] overflow-y-auto grid grid-cols-2 gap-1 font-mono text-xs">
-            {moves.map((m, idx) => {
-              const p = idx + 1
-              const info = analysis[idx]
-              const meta = info ? GRADE_META[info.grade] : null
-              const active = safePly === p && !isExploring
-              return (
-                <button
-                  key={p}
-                  onClick={() => goToPly(p)}
-                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition ${
-                    active
-                      ? 'bg-[#2D8A56]/30 border-[#2D8A56] text-white'
-                      : 'bg-[#121614]/60 border-transparent hover:border-emerald-900 text-[#F5F3EE]/85'
-                  }`}
-                >
-                  <span>
-                    <span className="text-[#F5F3EE]/40 mr-1">
-                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : ''}
-                    </span>
-                    {m.san}
+              <div className="rounded-xl bg-[#1A201D] border border-emerald-900/50 p-2.5 flex flex-col gap-1">
+                <div className="text-xs font-semibold text-[#F5F3EE]">{coachBubble.headline}</div>
+                <p className="text-xs text-[#F5F3EE]/80 leading-relaxed">{coachBubble.explanation}</p>
+                {coachBubble.bestMoveSan && (
+                  <div className="text-[11px] font-mono text-[#6EE7B7] pt-1">
+                    Meilleur coup : <strong>{coachBubble.bestMoveSan}</strong>
+                  </div>
+                )}
+              </div>
+
+              {topTwoProposals.length > 0 && (
+                <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-900/40">
+                  <span className="text-[10px] uppercase tracking-wider text-[#F5F3EE]/50">
+                    Propositions pour la suite
                   </span>
-                  {meta && (
-                    <span className={`font-bold ${meta.color}`} title={`${meta.label} (-${info.winLoss.toFixed(1)}%)`}>
-                      {meta.badge}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {topTwoProposals.map((prop, idx) => (
+                      <button
+                        key={prop.uci}
+                        type="button"
+                        onClick={() => previewProposalOnBoard(prop.uci)}
+                        className={`px-2 py-1.5 rounded-lg border text-left font-mono text-[11px] transition flex items-center justify-between ${
+                          idx === 0
+                            ? 'bg-[#2D8A56]/20 border-[#2D8A56]/70 text-[#A7F3D0] hover:bg-[#2D8A56]/35'
+                            : 'bg-sky-500/15 border-sky-400/50 text-sky-200 hover:bg-sky-500/25'
+                        }`}
+                        title={`Tester ${formatUciHint(prop.uci)} en variante`}
+                      >
+                        <span>
+                          #{idx + 1} <strong>{prop.san}</strong>
+                        </span>
+                        <span className="text-[10px] opacity-80">{prop.scoreLabel}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="max-h-[340px] overflow-y-auto grid grid-cols-2 gap-1 font-mono text-xs">
+              {moves.map((m, idx) => {
+                const p = idx + 1
+                const info = analysis[idx]
+                const meta = info ? GRADE_META[info.grade] : null
+                const active = safePly === p && !isExploring
+                return (
+                  <button
+                    key={p}
+                    onClick={() => goToPly(p)}
+                    className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition ${
+                      active
+                        ? 'bg-[#2D8A56]/30 border-[#2D8A56] text-white'
+                        : 'bg-[#121614]/60 border-transparent hover:border-emerald-900 text-[#F5F3EE]/85'
+                    }`}
+                  >
+                    <span>
+                      <span className="text-[#F5F3EE]/40 mr-1">
+                        {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : ''}
+                      </span>
+                      {m.san}
                     </span>
-                  )}
-                </button>
-              )
-            })}
-          </div>
-        </aside>
-      </div>
+                    {meta && (
+                      <span className={`font-bold ${meta.color}`} title={`${meta.label} (-${info.winLoss.toFixed(1)}%)`}>
+                        {meta.badge}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+        </div>
+      )}
     </main>
   )
 }
