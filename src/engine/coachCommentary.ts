@@ -76,9 +76,7 @@ export function buildCoachComment(
         : '0.0'
 
   switch (move.grade) {
-    case 'best':
-    case 'great':
-    case 'brilliant': {
+    case 'best': {
       const headline =
         coach.tone === 'strict'
           ? `${move.san} : conforme à la ligne.`
@@ -89,14 +87,6 @@ export function buildCoachComment(
         headline,
         detail: `Aucune perte notable (${lossText} de Win%). Position à ${evalText}.`,
         suggestion: null,
-      }
-    }
-    case 'good':
-    case 'book': {
-      return {
-        headline: `${move.san} : bon coup`,
-        detail: `Coup solide (écart de ${lossText}). L’équilibre reste lisible à ${evalText}.`,
-        suggestion: bestHint && move.bestMoveUci !== move.uci ? `Encore plus précis : ${bestHint}` : null,
       }
     }
     case 'inaccuracy': {
@@ -116,12 +106,21 @@ export function buildCoachComment(
         suggestion: bestHint ? `À jouer plutôt : ${bestHint}` : null,
       }
     }
-    case 'blunder':
-    default: {
+    case 'blunder': {
       return {
         headline: `${move.san} : grosse gaffe`,
         detail: `Chute de ${lossText} de Win% (${evalText}). C’est le tournant à revoir en variante.`,
         suggestion: bestHint ? `Meilleur coup : ${bestHint}` : null,
+      }
+    }
+    default: {
+      return {
+        headline: `${move.san} : bon coup`,
+        detail: `Coup solide (écart de ${lossText}). L’équilibre reste lisible à ${evalText}.`,
+        suggestion:
+          bestHint && move.bestMoveUci !== move.uci
+            ? `Encore plus précis : ${bestHint}`
+            : null,
       }
     }
   }

@@ -194,6 +194,9 @@ export default function App() {
     reader.readAsText(file)
   }
 
+  const whiteAcc = computeAccuracy(analysis, 'w')
+  const blackAcc = computeAccuracy(analysis, 'b')
+
   const exportAnnotatedPgn = () => {
     if (moves.length === 0) return
     const content = buildAnnotatedPgn(
@@ -212,8 +215,6 @@ export default function App() {
     URL.revokeObjectURL(url)
   }
 
-  const whiteAcc = computeAccuracy(analysis, 'w')
-  const blackAcc = computeAccuracy(analysis, 'b')
   const currentAnalyzed = safePly > 0 ? analysis[safePly - 1] : null
   const whiteBarPercent = currentAnalyzed
     ? currentAnalyzed.winAfter
