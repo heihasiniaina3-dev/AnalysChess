@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import { StockfishEngine, type EngineEval } from './engine/stockfishEngine'
+import {
+  classifyMove,
+  computeAccuracy,
+  GRADE_META,
+  type AnalyzedMove,
+} from './engine/gameAnalyzer'
 
 const SAMPLE_PGN = `[Event "Partie test"]
 [White "Joueur A"]
@@ -18,17 +24,17 @@ function formatScore(ev: EngineEval | null): string {
   const pawns = ev.cp / 100
   return `${pawns >= 0 ? '+' : ''}${pawns.toFixed(1)}`
 }
+
 function parseUciArrow(uci: string | null | undefined) {
   if (!uci || uci.length < 4) return []
   return [
     {
       startSquare: uci.slice(0, 2),
       endSquare: uci.slice(2, 4),
-      color: 'rgba(45, 138, 86, 0.85)', // vert malgache AnalisyGasy
+      color: 'rgba(45, 138, 86, 0.85)',
     },
   ]
 }
-
 
 export default function App() {
   const [pgn, setPgn] = useState(SAMPLE_PGN)
@@ -37,27 +43,31 @@ export default function App() {
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
 
+  const [analysis, setAnalysis] = useState<AnalyzedMove[]>([])
+  const [analyzing, setAnalyzing] = useState(false)
+  const [progress, setProgress] = useState({ current: 0, total: 0 })
+  const cancelRef = useRef(false)
   const engineRef = useRef<StockfishEngine | null>(null)
 
-  const history = useMemo(() => {
+  const { positions, moves } = useMemo(() => {
     const game = new Chess()
     try {
       game.loadPgn(pgn)
     } catch {
-      return []
+      return { positions: [new Chess().fen()], moves: [] }
     }
-    const moves = game.history({ verbose: true })
+    const verboseMoves = game.history({ verbose: true })
     const replay = new Chess()
-    const positions = [replay.fen()]
-    for (const move of moves) {
-      replay.move(move)
-      positions.push(replay.fen())
+    const pos = [replay.fen()]
+    for (const m of verboseMoves) {
+      replay.move(m)
+      pos.push(replay.fen())
     }
-    return positions
+    return { positions: pos, moves: verboseMoves }
   }, [pgn])
 
-  const safePly = Math.min(ply, Math.max(0, history.length - 1))
-  const currentFen = history[safePly] ?? new Chess().fen()
+  const safePly = Math.min(ply, Math.max(0, positions.length - 1))
+  const currentFen = positions[safePly] ?? new Chess().fen()
 
   useEffect(() => {
     const engine = new StockfishEngine('/stockfish/stockfish-19-lite-single.js')
@@ -69,6 +79,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (analyzing) return
     setBestMove(null)
     engineRef.current?.evaluate(currentFen, depth, (ev) => {
       if (ev.fen !== currentFen) return
@@ -78,28 +89,97 @@ export default function App() {
       }
       setEngineEval(ev)
     })
-  }, [currentFen, depth])
+  }, [currentFen, depth, analyzing])
+
+  const runFullAnalysis = async () => {
+    if (!engineRef.current || moves.length === 0) return
+    cancelRef.current = false
+    setAnalyzing(true)
+    setAnalysis([])
+    setProgress({ current: 0, total: moves.length })
+
+    const results: AnalyzedMove[] = []
+    let prevEval = await engineRef.current.evaluateOnce(positions[0], Math.min(depth, 14))
+
+    for (let i = 0; i < moves.length; i++) {
+      if (cancelRef.current) break
+      const move = moves[i]
+      const fenBefore = positions[i]
+      const fenAfter = positions[i + 1]
+      const uci = `${move.from}${move.to}${move.promotion ?? ''}`
+
+      const nextEval = await engineRef.current.evaluateOnce(fenAfter, Math.min(depth, 14))
+      const isWhite = i % 2 === 0
+      const winLoss = Math.max(
+        0,
+        isWhite
+          ? prevEval.winPercent - nextEval.winPercent
+          : nextEval.winPercent - prevEval.winPercent
+      )
+      const grade = classifyMove(winLoss, prevEval.bestMove === uci)
+
+      results.push({
+        ply: i + 1,
+        san: move.san,
+        uci,
+        fenBefore,
+        fenAfter,
+        winBefore: prevEval.winPercent,
+        winAfter: nextEval.winPercent,
+        winLoss,
+        grade,
+        bestMoveUci: prevEval.bestMove,
+        cpAfter: nextEval.cp,
+        mateAfter: nextEval.mate,
+      })
+
+      prevEval = nextEval
+      setAnalysis([...results])
+      setProgress({ current: i + 1, total: moves.length })
+    }
+
+    setAnalyzing(false)
+  }
 
   const loadFile = (file: File) => {
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        cancelRef.current = true
+        setAnalyzing(false)
         setPgn(reader.result)
         setPly(0)
         setEngineEval(null)
+        setAnalysis([])
       }
     }
     reader.readAsText(file)
   }
 
-  const whiteBarPercent = engineEval ? engineEval.winPercent : 50
-const activeBestMove = bestMove
-const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
+  const whiteAcc = computeAccuracy(analysis, 'w')
+  const blackAcc = computeAccuracy(analysis, 'b')
+  const currentAnalyzed = safePly > 0 ? analysis[safePly - 1] : null
+  const whiteBarPercent = currentAnalyzed
+    ? currentAnalyzed.winAfter
+    : engineEval
+      ? engineEval.winPercent
+      : 50
 
+  const activeBestMove = bestMove
+  const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
+
+  const graphPoints = useMemo(() => {
+    if (analysis.length === 0) return ''
+    const series = [analysis[0].winBefore, ...analysis.map((m) => m.winAfter)]
+    const step = 300 / Math.max(1, series.length - 1)
+    return series
+      .map((w, idx) => `${(idx * step).toFixed(1)},${(100 - w).toFixed(1)}`)
+      .join(' ')
+  }, [analysis])
 
   return (
     <main className="min-h-screen bg-[#121614] text-[#F5F3EE] p-6 flex flex-col items-center gap-6">
-      <header className="w-full max-w-[900px] flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-emerald-900/60 pb-4">
+      <header className="w-full max-w-[1000px] flex flex-col sm:flex-row items-center justify-between gap-3 border-b border-emerald-900/60 pb-4">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 overflow-hidden rounded-lg border border-[#F5F3EE]/20 shadow">
             <div className="w-1/3 bg-[#F5F3EE]" />
@@ -118,7 +198,7 @@ const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-center">
           <span className="text-xs text-[#F5F3EE]/70">Profondeur :</span>
           {DEPTHS.map((d) => (
             <button
@@ -136,84 +216,167 @@ const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
         </div>
       </header>
 
-      <label
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault()
-          const file = e.dataTransfer.files?.[0]
-          if (file) loadFile(file)
-        }}
-        className="w-full max-w-md border-2 border-dashed border-[#2D8A56]/50 bg-[#1A201D] rounded-xl p-3 text-center cursor-pointer hover:border-[#D64545] transition text-sm"
-      >
-        Glisse un fichier <strong className="text-[#F5F3EE]">.pgn</strong> ici ou clique pour choisir
-        <input
-          type="file"
-          accept=".pgn,text/plain"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            if (file) loadFile(file)
-          }}
-        />
-      </label>
+      <div className="w-full max-w-[1000px] grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+        <section className="flex flex-col items-center gap-4">
+          <label
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              const file = e.dataTransfer.files?.[0]
+              if (file) loadFile(file)
+            }}
+            className="w-full max-w-[500px] border-2 border-dashed border-[#2D8A56]/50 bg-[#1A201D] rounded-xl p-3 text-center cursor-pointer hover:border-[#D64545] transition text-sm"
+          >
+            Glisse un fichier <strong className="text-[#F5F3EE]">.pgn</strong> ici ou clique pour choisir
+            <input
+              type="file"
+              accept=".pgn,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) loadFile(file)
+              }}
+            />
+          </label>
 
-      <div className="flex items-stretch gap-3 w-full max-w-[500px]">
-        <div className="w-7 rounded-lg overflow-hidden border border-[#2D8A56]/40 flex flex-col bg-[#1A201D]">
-          <div
-            className="bg-[#121614] transition-all duration-300"
-            style={{ height: `${100 - whiteBarPercent}%` }}
-          />
-          <div
-            className="bg-[#F5F3EE] transition-all duration-300"
-            style={{ height: `${whiteBarPercent}%` }}
-          />
-        </div>
+          <div className="flex items-stretch gap-3 w-full max-w-[500px]">
+            <div className="w-7 rounded-lg overflow-hidden border border-[#2D8A56]/40 flex flex-col bg-[#1A201D]">
+              <div
+                className="bg-[#121614] transition-all duration-300"
+                style={{ height: `${100 - whiteBarPercent}%` }}
+              />
+              <div
+                className="bg-[#F5F3EE] transition-all duration-300"
+                style={{ height: `${whiteBarPercent}%` }}
+              />
+            </div>
 
-        <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
-<Chessboard
-  options={{
-    position: currentFen,
-    allowDragging: false,
-    arrows,
-    lightSquareStyle: { backgroundColor: '#EFECE4' },
-    darkSquareStyle: { backgroundColor: '#2D6A4F' },
-  }}
-/>
+            <div className="flex-1 rounded-xl overflow-hidden shadow-2xl border-2 border-[#2D8A56]/40">
+              <Chessboard
+                options={{
+                  position: currentFen,
+                  allowDragging: false,
+                  arrows,
+                  lightSquareStyle: { backgroundColor: '#EFECE4' },
+                  darkSquareStyle: { backgroundColor: '#2D6A4F' },
+                }}
+              />
+            </div>
+          </div>
 
-        </div>
-      </div>
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
+            <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
+            <span>Win% : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
+            <span>Prof. : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
+            <span>Meilleur : <strong>{activeBestMove ?? '…'}</strong></span>
+          </div>
 
-      <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-mono bg-[#1A201D] border border-emerald-900/60 px-4 py-2 rounded-xl">
-        <span>Eval : <strong>{formatScore(engineEval)}</strong></span>
-        <span>Win% Blancs : <strong>{whiteBarPercent.toFixed(1)}%</strong></span>
-        <span>Prof. atteinte : <strong>{engineEval?.depth ?? 0}/{depth}</strong></span>
-        <span>Meilleur coup : <strong>{bestMove ?? '…'}</strong></span>
-      </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setPly(0)}
+              className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
+            >
+              Début
+            </button>
+            <button
+              onClick={() => setPly((p) => Math.max(0, p - 1))}
+              className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
+            >
+              Précédent
+            </button>
+            <span className="text-sm text-[#F5F3EE]/80 font-mono">
+              {safePly} / {moves.length}
+            </span>
+            <button
+              onClick={() => setPly((p) => Math.min(moves.length, p + 1))}
+              className="px-3 py-1.5 rounded-lg bg-[#2D8A56] hover:bg-[#237045] font-medium transition"
+            >
+              Suivant
+            </button>
+          </div>
+        </section>
 
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => setPly(0)}
-          className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#D64545] transition"
-        >
-          Début
-        </button>
-        <button
-          onClick={() => setPly((p) => Math.max(0, p - 1))}
-          className="px-3 py-1.5 rounded-lg bg-[#1A201D] border border-emerald-900 hover:border-[#2D8A56] transition"
-        >
-          Précédent
-        </button>
-        <span className="text-sm text-[#F5F3EE]/80 font-mono">
-          Coup {safePly} / {Math.max(0, history.length - 1)}
-        </span>
-        <button
-          onClick={() => setPly((p) => Math.min(history.length - 1, p + 1))}
-          className="px-3 py-1.5 rounded-lg bg-[#2D8A56] hover:bg-[#237045] font-medium transition"
-        >
-          Suivant
-        </button>
+        <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-semibold text-sm">Analyse de partie</h2>
+            {analyzing ? (
+              <button
+                onClick={() => { cancelRef.current = true }}
+                className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
+              >
+                Arrêter ({progress.current}/{progress.total})
+              </button>
+            ) : (
+              <button
+                onClick={runFullAnalysis}
+                disabled={moves.length === 0}
+                className="px-3 py-1 rounded-lg text-xs bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
+              >
+                Analyser tout
+              </button>
+            )}
+          </div>
+
+          {(whiteAcc !== null || blackAcc !== null) && (
+            <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
+              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+                <div className="text-[#F5F3EE]/60">Blancs</div>
+                <div className="text-base font-bold text-[#F5F3EE]">{whiteAcc ?? '—'}%</div>
+              </div>
+              <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+                <div className="text-[#F5F3EE]/60">Noirs</div>
+                <div className="text-base font-bold text-[#F5F3EE]">{blackAcc ?? '—'}%</div>
+              </div>
+            </div>
+          )}
+
+          {graphPoints && (
+            <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-2">
+              <svg viewBox="0 0 300 100" className="w-full h-24 overflow-visible">
+                <line x1="0" y1="50" x2="300" y2="50" stroke="#2D8A56" strokeOpacity="0.4" strokeDasharray="3 3" />
+                <polyline
+                  fill="none"
+                  stroke="#F5F3EE"
+                  strokeWidth="2"
+                  points={graphPoints}
+                />
+              </svg>
+            </div>
+          )}
+
+          <div className="max-h-[340px] overflow-y-auto grid grid-cols-2 gap-1 font-mono text-xs">
+            {moves.map((m, idx) => {
+              const p = idx + 1
+              const info = analysis[idx]
+              const meta = info ? GRADE_META[info.grade] : null
+              const active = safePly === p
+              return (
+                <button
+                  key={p}
+                  onClick={() => setPly(p)}
+                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-left transition ${
+                    active
+                      ? 'bg-[#2D8A56]/30 border-[#2D8A56] text-white'
+                      : 'bg-[#121614]/60 border-transparent hover:border-emerald-900 text-[#F5F3EE]/85'
+                  }`}
+                >
+                  <span>
+                    <span className="text-[#F5F3EE]/40 mr-1">
+                      {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}.` : ''}
+                    </span>
+                    {m.san}
+                  </span>
+                  {meta && (
+                    <span className={`font-bold ${meta.color}`} title={`${meta.label} (-${info.winLoss.toFixed(1)}%)`}>
+                      {meta.badge}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </aside>
       </div>
     </main>
   )
 }
- 
