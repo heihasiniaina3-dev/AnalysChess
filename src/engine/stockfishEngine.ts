@@ -116,6 +116,27 @@ export class StockfishEngine {
     this.post(`position fen ${fen}`)
     this.post(`go depth ${depth}`)
   }
+  evaluateOnce(fen: string, depth: number): Promise<EngineEval> {
+    return new Promise((resolve) => {
+      let lastEval: EngineEval = {
+        fen,
+        depth: 0,
+        cp: null,
+        mate: null,
+        winPercent: 50,
+        bestMove: null,
+      }
+
+      this.evaluate(fen, depth, (ev) => {
+        if (ev.fen !== fen) return
+        if (ev.bestMove) {
+          resolve({ ...lastEval, bestMove: ev.bestMove })
+        } else {
+          lastEval = ev
+        }
+      })
+    })
+  }
 
   terminate() {
     this.post('stop')
