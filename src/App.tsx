@@ -9,6 +9,7 @@ import {
   GRADE_META,
   type AnalyzedMove,
 } from './engine/gameAnalyzer'
+import { buildCoachComment, COACHES, type CoachId } from './engine/coachCommentary'
 
 const SAMPLE_PGN = `[Event "Partie test"]
 [White "Joueur A"]
@@ -42,6 +43,7 @@ export default function App() {
   const [ply, setPly] = useState(0)
   const [sandboxFen, setSandboxFen] = useState<string | null>(null)
   const [sandboxHistory, setSandboxHistory] = useState<string[]>([])
+  const [coachId, setCoachId] = useState<CoachId>('soavina')
   const [depth, setDepth] = useState<(typeof DEPTHS)[number]>(14)
   const [engineEval, setEngineEval] = useState<EngineEval | null>(null)
   const [bestMove, setBestMove] = useState<string | null>(null)
@@ -205,7 +207,7 @@ export default function App() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'analisygasy-annote.pgn'
+    link.download = 'analizygasy-annote.pgn'
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -221,6 +223,15 @@ export default function App() {
 
   const activeBestMove = bestMove
   const arrows = useMemo(() => parseUciArrow(activeBestMove), [activeBestMove])
+
+  const activeCoach = COACHES.find((c) => c.id === coachId) ?? COACHES[0]
+  const coachComment = buildCoachComment(
+    coachId,
+    currentAnalyzed,
+    isExploring,
+    sandboxHistory,
+    activeBestMove
+  )
 
   const graphPoints = useMemo(() => {
     if (analysis.length === 0) return ''
@@ -244,7 +255,7 @@ export default function App() {
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
-              Analisy<span className="text-[#2D8A56]">Gasy</span>
+              Analizy<span className="text-[#2D8A56]">Gasy</span>
             </h1>
             <p className="text-xs text-[#F5F3EE]/60">
               Analyse d’échecs locale • Stockfish WASM • 0 € serveur
@@ -421,6 +432,43 @@ export default function App() {
               </svg>
             </div>
           )}
+
+          <div className="bg-[#121614] border border-emerald-900/60 rounded-lg p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="h-7 w-7 rounded-full bg-[#2D8A56]/25 border border-[#2D8A56] flex items-center justify-center text-[11px] font-bold">
+                  {activeCoach.badge}
+                </span>
+                <div>
+                  <div className="text-xs font-semibold">{activeCoach.name}</div>
+                  <div className="text-[10px] text-[#F5F3EE]/55">{activeCoach.role}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                {COACHES.map((c) => (
+                  <button
+                    key={c.id}
+                    onClick={() => setCoachId(c.id)}
+                    className={`px-2 py-0.5 rounded text-[10px] border transition ${
+                      coachId === c.id
+                        ? 'bg-[#2D8A56] border-[#2D8A56] text-white'
+                        : 'bg-[#1A201D] border-emerald-900/60 text-[#F5F3EE]/70'
+                    }`}
+                  >
+                    {c.badge}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="text-xs font-semibold text-[#F5F3EE]">{coachComment.headline}</div>
+            <p className="text-xs text-[#F5F3EE]/75 leading-relaxed">{coachComment.detail}</p>
+            {coachComment.suggestion && (
+              <div className="text-[11px] font-mono text-[#6EE7B7] bg-[#2D8A56]/15 border border-[#2D8A56]/40 rounded px-2 py-1">
+                {coachComment.suggestion}
+              </div>
+            )}
+          </div>
 
           <div className="max-h-[340px] overflow-y-auto grid grid-cols-2 gap-1 font-mono text-xs">
             {moves.map((m, idx) => {
