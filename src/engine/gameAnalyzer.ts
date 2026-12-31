@@ -48,3 +48,49 @@ export function computeAccuracy(moves: AnalyzedMove[], side: 'w' | 'b'): number 
   }, 0)
   return Number((total / filtered.length).toFixed(1))
 }
+export function buildAnnotatedPgn(
+  originalPgn: string,
+  movesSan: string[],
+  analysis: AnalyzedMove[],
+  whiteAcc: number | null,
+  blackAcc: number | null
+): string {
+  const headers = originalPgn
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('[') && line.endsWith(']'))
+
+  const hasDate = headers.some((h) => h.startsWith('[Date '))
+  const baseHeaders = [
+    ...headers,
+    ...(hasDate ? [] : ['[Date "????.??.??"]']),
+    '[Annotator "AnalisyGasy (Stockfish 19 WASM)"]',
+    ...(whiteAcc !== null ? [`[WhiteAccuracy "${whiteAcc}%"]`] : []),
+    ...(blackAcc !== null ? [`[BlackAccuracy "${blackAcc}%"]`] : []),
+  ]
+
+  const parts: string[] = []
+  for (let i = 0; i < movesSan.length; i++) {
+    const moveNum = Math.floor(i / 2) + 1
+    const isWhite = i % 2 === 0
+    const prefix = isWhite ? `${moveNum}. ` : i === 0 ? `${moveNum}... ` : ''
+    const info = analysis[i]
+
+    let comment = ''
+    if (info) {
+      const meta = GRADE_META[info.grade]
+      const evalStr =
+        info.mateAfter !== null
+          ? `#${info.mateAfter}`
+          : info.cpAfter !== null
+            ? `${info.cpAfter >= 0 ? '+' : ''}${(info.cpAfter / 100).toFixed(1)}`
+            : '0.0'
+      const bestPart = info.bestMoveUci ? `, best: ${info.bestMoveUci}` : ''
+      comment = ` { ${meta.badge} ${meta.label}, -${info.winLoss.toFixed(1)}% Win, eval ${evalStr}${bestPart} }`
+    }
+
+    parts.push(`${prefix}${movesSan[i]}${comment}`)
+  }
+
+  return `${baseHeaders.join('\n')}\n\n${parts.join(' ')}\n`
+}

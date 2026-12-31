@@ -3,6 +3,7 @@ import { Chess } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
 import { StockfishEngine, type EngineEval } from './engine/stockfishEngine'
 import {
+  buildAnnotatedPgn,
   classifyMove,
   computeAccuracy,
   GRADE_META,
@@ -155,6 +156,24 @@ export default function App() {
     }
     reader.readAsText(file)
   }
+    const exportAnnotatedPgn = () => {
+    if (moves.length === 0) return
+    const content = buildAnnotatedPgn(
+      pgn,
+      moves.map((m) => m.san),
+      analysis,
+      whiteAcc,
+      blackAcc
+    )
+    const blob = new Blob([content], { type: 'application/x-chess-pgn;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'analisygasy-annote.pgn'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
 
   const whiteAcc = computeAccuracy(analysis, 'w')
   const blackAcc = computeAccuracy(analysis, 'b')
@@ -297,25 +316,35 @@ export default function App() {
         </section>
 
         <aside className="bg-[#1A201D] border border-emerald-900/60 rounded-xl p-4 flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
+                   <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="font-semibold text-sm">Analyse de partie</h2>
-            {analyzing ? (
+            <div className="flex items-center gap-1.5">
               <button
-                onClick={() => { cancelRef.current = true }}
-                className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
-              >
-                Arrêter ({progress.current}/{progress.total})
-              </button>
-            ) : (
-              <button
-                onClick={runFullAnalysis}
+                onClick={exportAnnotatedPgn}
                 disabled={moves.length === 0}
-                className="px-3 py-1 rounded-lg text-xs bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
+                className="px-2.5 py-1 rounded-lg text-xs bg-[#121614] border border-emerald-900 hover:border-[#2D8A56] disabled:opacity-40 transition"
               >
-                Analyser tout
+                Exporter PGN
               </button>
-            )}
+              {analyzing ? (
+                <button
+                  onClick={() => { cancelRef.current = true }}
+                  className="px-3 py-1 rounded-lg text-xs bg-[#D64545] hover:bg-[#b83737] transition"
+                >
+                  Arrêter ({progress.current}/{progress.total})
+                </button>
+              ) : (
+                <button
+                  onClick={runFullAnalysis}
+                  disabled={moves.length === 0}
+                  className="px-3 py-1 rounded-lg text-xs bg-[#2D8A56] hover:bg-[#237045] disabled:opacity-40 transition"
+                >
+                  Analyser tout
+                </button>
+              )}
+            </div>
           </div>
+
 
           {(whiteAcc !== null || blackAcc !== null) && (
             <div className="grid grid-cols-2 gap-2 text-center font-mono text-xs">
