@@ -1,5 +1,9 @@
 export type MoveGrade =
   | 'best'
+  | 'brilliant'
+  | 'great'
+  | 'good'
+  | 'book'
   | 'excellent'
   | 'inaccuracy'
   | 'mistake'
@@ -25,6 +29,10 @@ export const GRADE_META: Record<
   { label: string; badge: string; color: string }
 > = {
   best: { label: 'Meilleur', badge: '★', color: 'text-[#6EE7B7]' },
+  brilliant: { label: 'Brillant', badge: '!!', color: 'text-cyan-300' },
+  great: { label: 'Très bon', badge: '!', color: 'text-[#6EE7B7]' },
+  good: { label: 'Bon', badge: '•', color: 'text-[#F5F3EE]/80' },
+  book: { label: 'Théorie', badge: '📖', color: 'text-amber-200' },
   excellent: { label: 'Bon', badge: '•', color: 'text-[#F5F3EE]/80' },
   inaccuracy: { label: 'Imprécision', badge: '?!', color: 'text-amber-400' },
   mistake: { label: 'Erreur', badge: '?', color: 'text-orange-400' },
