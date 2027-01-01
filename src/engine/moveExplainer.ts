@@ -34,7 +34,7 @@ function forkTargets(fen: string, from: Square): string[] {
 }
 
 // Ce qu'un coup accomplit concrètement
-function ideas(fen: string, uci: string | null | undefined, ply: number): string[] {
+export function ideas(fen: string, uci: string | null | undefined, ply: number): string[] {
   const r = play(fen, uci)
   if (!r) return []
   const { game, move } = r

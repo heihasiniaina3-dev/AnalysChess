@@ -16,7 +16,8 @@ import {
   type CoachId,
   type CoachMood,
 } from './engine/coachCommentary'
-import { explainMove } from './engine/moveExplainer'
+import { explainMove, ideas } from './engine/moveExplainer'
+import { openingName, toSpeech, type OpeningBook } from './engine/openings'
 import { computeBoardMarkers } from './engine/boardMarkers'
 import { CoachAvatar } from './components/CoachAvatar'
 import {
@@ -796,7 +797,14 @@ export default function App() {
   const [sandboxFen, setSandboxFen] = useState<string | null>(null)
   const [sandboxHistory, setSandboxHistory] = useState<string[]>([])
   const [coachId, setCoachId] = useState<CoachId>('soavina')
-  const [voiceEnabled, setVoiceEnabled] = useState(false)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
+  const [book, setBook] = useState<OpeningBook>({})
+  useEffect(() => {
+    fetch('/openings.json')
+      .then((r) => (r.ok ? r.json() : {}))
+      .then(setBook)
+      .catch(() => {})
+  }, [])
   const [showThreats, setShowThreats] = useState(true)
   const [showPieceColors, setShowPieceColors] = useState(true)
   const [showProposals, setShowProposals] = useState(true)
@@ -1558,10 +1566,20 @@ export default function App() {
       bestMoveUci: bestMove,
       proposals: topTwoProposals,
     })
-    if (!currentAnalyzed) return entry
-    const text = explainMove(currentAnalyzed, analysis[safePly]?.bestMoveUci ?? null)
+    const name = openingName(book, positions[safePly])
+    const intro = name ? `C’est ${name}. ` : ''
+    let text: string
+    if (currentAnalyzed) {
+      const bad = ['inaccuracy', 'mistake', 'blunder'].includes(String(currentAnalyzed.grade))
+      const detail = explainMove(currentAnalyzed, analysis[safePly]?.bestMoveUci ?? null)
+      text = name && !bad ? `${currentMoveObj.san} : ${intro}` : intro + detail
+    } else {
+      const uci = `${currentMoveObj.from}${currentMoveObj.to}${currentMoveObj.promotion ?? ''}`
+      const what = ideas(fenBeforeMove, uci, safePly)
+      text = `${currentMoveObj.san}. ${intro}${what.length ? `Ce coup ${what.join(' et ')}.` : name ? '' : entry.message}`
+    }
     return { ...entry, message: text, spokenText: text }
-  }, [safePly, currentMoveObj, fenBeforeMove, currentAnalyzed, analysis, bestMove, topTwoProposals])
+  }, [safePly, currentMoveObj, fenBeforeMove, currentAnalyzed, analysis, bestMove, topTwoProposals, book, positions])
 
   const avatarMood = useMemo(
     () => toCoachMood(currentEntry?.mood ?? 'thinking', baseCoachBubble.mood),
@@ -1571,7 +1589,7 @@ export default function App() {
   const speakDialogue = (text: string) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
-    const utter = new SpeechSynthesisUtterance(text)
+    const utter = new SpeechSynthesisUtterance(toSpeech(text))
     utter.lang = 'fr-FR'
     utter.rate = 1.05
     window.speechSynthesis.speak(utter)
@@ -2520,7 +2538,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {!isExploring && currentAnalyzed && currentEntry && (
+                {!isExploring && currentEntry && (
                   <div aria-live="polite" className="rounded-xl border border-amber-500/60 bg-[#14110E] p-3 flex flex-col gap-2">
                     <div className="text-xs font-bold text-amber-200">
                       {currentEntry.moveLabel} : {currentEntry.tag}
